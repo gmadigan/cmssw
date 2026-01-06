@@ -7,7 +7,7 @@
 
 #include "SimG4Core/CustomPhysics/interface/CMSDarkPairProductionProcess.h"
 #include "G4PhysicalConstants.hh"
-#include "G4SystemOfUnits.hh"
+#include <CLHEP/Units/SystemOfUnits.h>
 #include "G4BetheHeitlerModel.hh"
 #include "G4PairProductionRelModel.hh"
 #include "G4Electron.hh"
@@ -23,8 +23,6 @@ CMSDarkPairProductionProcess::CMSDarkPairProductionProcess(G4double df, const G4
   SetSecondaryParticle(G4Electron::Electron());
   SetLambdaBinning(220);
 }
-
-CMSDarkPairProductionProcess::~CMSDarkPairProductionProcess() {}
 
 G4bool CMSDarkPairProductionProcess::IsApplicable(const G4ParticleDefinition& p) {
   G4int pdg = std::abs(p.GetPDGEncoding());

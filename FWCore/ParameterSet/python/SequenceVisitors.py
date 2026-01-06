@@ -1,4 +1,3 @@
-from __future__ import absolute_import
 from .SequenceTypes import *
 from .Modules import OutputModule, EDProducer, EDFilter, EDAnalyzer, Service, ESProducer, ESSource, _Module
 from .Mixins import _Labelable
@@ -22,7 +21,7 @@ class ScheduleTaskValidator(object):
 class PathValidator(object):
     def __init__(self):
         self.__label = ''
-    def setLabel(self,label):
+    def setLabel(self,label:str):
         self.__label = "'"+label+"' "
     def enter(self,visitee):
         if isinstance(visitee,OutputModule):
@@ -44,7 +43,7 @@ class EndPathValidator(object):
         self.filtersOnEndpaths = []
         self.__label = ''
         self._levelInTasks = 0
-    def setLabel(self,label):
+    def setLabel(self,label:str):
         self.__label = "'"+label+"' "
     def enter(self,visitee):
         if visitee.isLeaf():
@@ -62,36 +61,6 @@ class EndPathValidator(object):
             if (visitee.type_() in self._presetFilters):
                 if (visitee.type_() not in self.filtersOnEndpaths):
                     self.filtersOnEndpaths.append(visitee.type_())
-    def leave(self,visitee):
-        if self._levelInTasks > 0:
-            if isinstance(visitee, Task):
-                self._levelInTasks -= 1
-
-# Use this on EndPaths
-class FinalPathValidator(object):
-    def __init__(self):
-        self.__label = ''
-        self._levelInTasks = 0
-        self.filtersOnFinalpaths = []
-        self.producersOnFinalpaths = []
-    def setLabel(self,label):
-        self.__label = "'"+label+"' "
-    def enter(self,visitee):
-        if visitee.isLeaf():
-            if isinstance(visitee, _Labelable):
-                if not visitee.hasLabel_():
-                    raise ValueError("FinalPath "+self.__label+"contains a module of type '"+visitee.type_()+"' which has\nno assigned label.")
-            elif isinstance(visitee, Service):
-                if not visitee._inProcess:
-                    raise ValueError("FinalPath "+self.__label+"contains a service of type '"+visitee.type_()+"' which is not attached to the process.\n")
-        if isinstance(visitee, Task):
-            self._levelInTasks += 1
-        if self._levelInTasks > 0:
-            return
-        if isinstance(visitee,EDFilter):
-            self.filtersOnFinalpaths.append(visitee.type_())
-        if isinstance(visitee,EDProducer):
-            self.producersOnFinalpaths.append(visitee.type_())
     def leave(self,visitee):
         if self._levelInTasks > 0:
             if isinstance(visitee, Task):

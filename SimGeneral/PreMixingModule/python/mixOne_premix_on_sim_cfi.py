@@ -51,13 +51,13 @@ mixData = cms.EDProducer("PreMixingModule",
                 # To preserve the behaviour of copy-pasted version of premix worker
                 # All these are done in stage1 (for both signal and pileup)
                 AddNoise = False,
-                killModules = False,
                 MissCalibrate = False,
             ),
             workerType = cms.string("PreMixingSiPixelWorker"),
             pixeldigiCollectionSig = cms.InputTag("simSiPixelDigis"),
             pixeldigiCollectionPile = cms.InputTag("simSiPixelDigis"),
             pixeldigiExtraCollectionPile = cms.InputTag("simSiPixelDigis"),
+            pixeldigiExtraLiteCollectionPile = cms.InputTag("simSiPixelDigis"),
             PixelDigiCollectionDM = cms.string('siPixelDigisDM'),                   
         ),
         strip = cms.PSet(
@@ -159,7 +159,18 @@ from Configuration.ProcessModifiers.premix_stage2_cff import premix_stage2
 (runDependentForPixel & premix_stage2).toModify(mixData.workers.pixel,
          UseReweighting=False,
          applyLateReweighting=True,
-         store_SimHitEntryExitPoints=False
+         usePixelExtraLiteFormat = False,
+         store_SimHitEntryExitPoints=False,
+         store_SimHitEntryExitPointsLite = False
+)
+
+from Configuration.ProcessModifiers.runDependentForPixelVal_cff import runDependentForPixelVal
+(runDependentForPixelVal & premix_stage2).toModify(mixData.workers.pixel,
+         UseReweighting=False,
+         applyLateReweighting=True,
+         usePixelExtraLiteFormat = True,
+         store_SimHitEntryExitPoints=False,
+         store_SimHitEntryExitPointsLite = False
 )
 
 from Configuration.Eras.Modifier_fastSim_cff import fastSim
@@ -265,6 +276,12 @@ phase2_timing_layer.toModify(mixData,
             digiTagSig = cms.InputTag("mix", "FTLEndcap"),
             pileInputTag = cms.InputTag("mix", "FTLEndcap"),
         ),
+        mtdTruth = cms.PSet(
+            workerType = cms.string("PreMixingMtdTruthWorker"),
+            labelSig = cms.InputTag("mix", "MergedMtdTruthLC"),
+            pileInputTag = cms.InputTag("mix", "MergedMtdTruthLC"),
+            collectionDM = cms.string("MergedMtdTruthLC"),
+        )
     )
 )
 # ECAL

@@ -5,8 +5,12 @@
 #include "SimG4Core/Notification/interface/SimActivityRegistry.h"
 
 #include "G4UserTrackingAction.hh"
+#include "G4Region.hh"
+
+#include <vector>
 
 class SimTrackManager;
+class CMSG4TrackInterface;
 class TrackWithHistory;
 class BeginOfTrack;
 class EndOfTrack;
@@ -28,8 +32,12 @@ public:
   SimActivityRegistry::BeginOfTrackSignal m_beginOfTrackSignal;
   SimActivityRegistry::EndOfTrackSignal m_endOfTrackSignal;
 
+  TrackingAction(TrackingAction&) = delete;
+  TrackingAction& operator=(const TrackingAction& right) = delete;
+
 private:
   SimTrackManager* trackManager_;
+  CMSG4TrackInterface* interface_;
   CMSSteppingVerbose* steppingVerbose_;
   const G4Track* g4Track_ = nullptr;
   TrackInformation* trkInfo_ = nullptr;
@@ -38,7 +46,9 @@ private:
   bool checkTrack_;
   bool doFineCalo_;
   bool saveCaloBoundaryInformation_;
-  double eMinFine_;
+  double ekinMin_;
+  std::vector<double> ekinMinRegion_;
+  std::vector<G4Region*> ptrRegion_;
 };
 
 #endif

@@ -22,6 +22,12 @@
  * \new features: Bernhard Arnold, Elisa Fontanesi
  *                - extended for muon track finder index feature (used for Run 3 muon monitoring seeds)
  *                - checkRangeEta function allows to use up to five eta cuts in L1 algorithms
+ * \new features: Elisa Fontanesi
+ *                - extended for Zero Degree Calorimeter triggers (used for Run 3 HI data-taking)
+ * \new features: Melissa Quinnan, Elisa Fontanesi
+ *                - extended for AXOL1TL anomaly detection triggers (used for Run 3 data-taking)
+ * \new features: Elisa Fontanesi
+ *                - extended for HTMHF triggers (introduced for the Run 3 2024 data-taking)
  *
  * $Date$
  * $Revision$
@@ -134,6 +140,19 @@ void l1t::TriggerMenuParser::setVecEnergySumTemplate(
   m_vecEnergySumTemplate = vecEnergySumTempl;
 }
 
+void l1t::TriggerMenuParser::setVecEnergySumZdcTemplate(
+    const std::vector<std::vector<EnergySumZdcTemplate> >& vecEnergySumZdcTempl) {
+  m_vecEnergySumZdcTemplate = vecEnergySumZdcTempl;
+}
+
+void l1t::TriggerMenuParser::setVecAXOL1TLTemplate(const std::vector<std::vector<AXOL1TLTemplate> >& vecAXOL1TLTempl) {
+  m_vecAXOL1TLTemplate = vecAXOL1TLTempl;
+}
+
+void l1t::TriggerMenuParser::setVecCICADATemplate(const std::vector<std::vector<CICADATemplate> >& vecCICADATempl) {
+  m_vecCICADATemplate = vecCICADATempl;
+}
+
 void l1t::TriggerMenuParser::setVecExternalTemplate(
     const std::vector<std::vector<ExternalTemplate> >& vecExternalTempl) {
   m_vecExternalTemplate = vecExternalTempl;
@@ -212,6 +231,9 @@ void l1t::TriggerMenuParser::parseCondFormats(const L1TUtmTriggerMenu* utmMenu) 
   m_vecMuonShowerTemplate.resize(m_numberConditionChips);
   m_vecCaloTemplate.resize(m_numberConditionChips);
   m_vecEnergySumTemplate.resize(m_numberConditionChips);
+  m_vecEnergySumZdcTemplate.resize(m_numberConditionChips);
+  m_vecAXOL1TLTemplate.resize(m_numberConditionChips);
+  m_vecCICADATemplate.resize(m_numberConditionChips);
   m_vecExternalTemplate.resize(m_numberConditionChips);
 
   m_vecCorrelationTemplate.resize(m_numberConditionChips);
@@ -275,13 +297,14 @@ void l1t::TriggerMenuParser::parseCondFormats(const L1TUtmTriggerMenu* utmMenu) 
             condition.getType() == esConditionType::QuadJet) {
           parseCalo(condition, chipNr, false);
 
-          // parse Energy Sums
+          // parse Energy Sums (and HI trigger objects, treated as energy sums or counters)
         } else if (condition.getType() == esConditionType::TotalEt ||
                    condition.getType() == esConditionType::TotalEtEM ||
                    condition.getType() == esConditionType::TotalHt ||
                    condition.getType() == esConditionType::MissingEt ||
                    condition.getType() == esConditionType::MissingHt ||
                    condition.getType() == esConditionType::MissingEtHF ||
+                   condition.getType() == esConditionType::MissingHtHF ||
                    condition.getType() == esConditionType::TowerCount ||
                    condition.getType() == esConditionType::MinBiasHFP0 ||
                    condition.getType() == esConditionType::MinBiasHFM0 ||
@@ -301,6 +324,19 @@ void l1t::TriggerMenuParser::parseCondFormats(const L1TUtmTriggerMenu* utmMenu) 
                    condition.getType() == esConditionType::Centrality7) {
           parseEnergySum(condition, chipNr, false);
 
+          // parse ZDC Energy Sums (NOTE: HI trigger objects are treated as energy sums or counters)
+        } else if (condition.getType() == esConditionType::ZDCPlus ||
+                   condition.getType() == esConditionType::ZDCMinus) {
+          parseEnergySumZdc(condition, chipNr, false);
+
+          //parse AXOL1TL
+        } else if (condition.getType() == esConditionType::Axol1tlTrigger ||
+                   condition.getType() == esConditionType::AnomalyDetectionTrigger) {
+          parseAXOL1TL(condition, chipNr);
+
+          //parse CICADA
+        } else if (condition.getType() == esConditionType::CicadaTrigger) {
+          parseCICADA(condition, chipNr);
           //parse Muons
         } else if (condition.getType() == esConditionType::SingleMuon ||
                    condition.getType() == esConditionType::DoubleMuon ||
@@ -371,8 +407,8 @@ void l1t::TriggerMenuParser::parseCondFormats(const L1TUtmTriggerMenu* utmMenu) 
         }
 
       }  //if condition is a new one
-    }    //loop over conditions
-  }      //loop over algorithms
+    }  //loop over conditions
+  }  //loop over algorithms
 
   return;
 }
@@ -553,8 +589,10 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
   GlobalScales::ScaleParameters ettEmScales;
   GlobalScales::ScaleParameters etmScales;
   GlobalScales::ScaleParameters etmHfScales;
+  GlobalScales::ScaleParameters htmHfScales;
   GlobalScales::ScaleParameters httScales;
   GlobalScales::ScaleParameters htmScales;
+  GlobalScales::ScaleParameters zdcScales;
 
   // Start by parsing the Scale Map
   for (std::map<std::string, tmeventsetup::esScale>::const_iterator cit = scaleMap.begin(); cit != scaleMap.end();
@@ -578,10 +616,14 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
       scaleParam = &etmScales;
     else if (scale.getObjectType() == esObjectType::ETMHF)
       scaleParam = &etmHfScales;
+    else if (scale.getObjectType() == esObjectType::HTMHF)
+      scaleParam = &htmHfScales;
     else if (scale.getObjectType() == esObjectType::HTT)
       scaleParam = &httScales;
     else if (scale.getObjectType() == esObjectType::HTM)
       scaleParam = &htmScales;
+    else if (scale.getObjectType() == esObjectType::ZDCP || scale.getObjectType() == esObjectType::ZDCM)
+      scaleParam = &zdcScales;
     else
       scaleParam = nullptr;
 
@@ -604,7 +646,8 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
           // There are no scales for these in the XML so the other case statements will not be seen....do it here.
           if (scale.getObjectType() == esObjectType::ETT || scale.getObjectType() == esObjectType::HTT ||
               scale.getObjectType() == esObjectType::ETM || scale.getObjectType() == esObjectType::HTM ||
-              scale.getObjectType() == esObjectType::ETTEM || scale.getObjectType() == esObjectType::ETMHF) {
+              scale.getObjectType() == esObjectType::ETTEM || scale.getObjectType() == esObjectType::ETMHF ||
+              scale.getObjectType() == esObjectType::HTMHF) {
             scaleParam->etaMin = -1.;
             scaleParam->etaMax = -1.;
             scaleParam->etaStep = -1.;
@@ -662,8 +705,8 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
 
           break;
       }  //end switch
-    }    //end valid scale
-  }      //end loop over scaleMap
+    }  //end valid scale
+  }  //end loop over scaleMap
 
   // put the ScaleParameters into the class
   m_gtScales.setMuonScales(muScales);
@@ -674,8 +717,10 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
   m_gtScales.setETTEmScales(ettEmScales);
   m_gtScales.setETMScales(etmScales);
   m_gtScales.setETMHfScales(etmHfScales);
+  m_gtScales.setHTMHfScales(htmHfScales);
   m_gtScales.setHTTScales(httScales);
   m_gtScales.setHTMScales(htmScales);
+  m_gtScales.setHTMScales(zdcScales);
 
   // Setup the LUT for the Scale Conversions
   bool hasPrecision = false;
@@ -700,6 +745,7 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
     parseCalMuPhi_LUTS(scaleMap, "HTM", "MU");
     parseCalMuPhi_LUTS(scaleMap, "ETM", "MU");
     parseCalMuPhi_LUTS(scaleMap, "ETMHF", "MU");
+    parseCalMuPhi_LUTS(scaleMap, "HTMHF", "MU");
 
     // Now the Pt LUTs  (??? more combinations needed ??)
     // ---------------
@@ -710,6 +756,7 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
     parsePt_LUTS(scaleMap, "Mass", "TAU", precisions["PRECISION-EG-TAU-MassPt"]);
     parsePt_LUTS(scaleMap, "Mass", "ETM", precisions["PRECISION-EG-ETM-MassPt"]);
     parsePt_LUTS(scaleMap, "Mass", "ETMHF", precisions["PRECISION-EG-ETMHF-MassPt"]);
+    parsePt_LUTS(scaleMap, "Mass", "HTMHF", precisions["PRECISION-EG-HTMHF-MassPt"]);
     parsePt_LUTS(scaleMap, "Mass", "HTM", precisions["PRECISION-EG-HTM-MassPt"]);
 
     // Now the Pt LUTs  for TBPT calculation (??? CCLA following what was done for MASS pt LUTs for now ??)
@@ -720,6 +767,7 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
     parsePt_LUTS(scaleMap, "TwoBody", "TAU", precisions["PRECISION-EG-TAU-TwoBodyPt"]);
     parsePt_LUTS(scaleMap, "TwoBody", "ETM", precisions["PRECISION-EG-ETM-TwoBodyPt"]);
     parsePt_LUTS(scaleMap, "TwoBody", "ETMHF", precisions["PRECISION-EG-ETMHF-TwoBodyPt"]);
+    parsePt_LUTS(scaleMap, "TwoBody", "HTMHF", precisions["PRECISION-EG-HTMHF-TwoBodyPt"]);
     parsePt_LUTS(scaleMap, "TwoBody", "HTM", precisions["PRECISION-EG-HTM-TwoBodyPt"]);
 
     // Now the Delta Eta/Cosh LUTs (must be done in groups)
@@ -761,6 +809,8 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "EG", "ETMHF", precisions["PRECISION-EG-ETMHF-Delta"], precisions["PRECISION-EG-ETMHF-Math"]);
     parseDeltaPhi_Cos_LUTS(
+        scaleMap, "EG", "HTMHF", precisions["PRECISION-EG-HTMHF-Delta"], precisions["PRECISION-EG-HTMHF-Math"]);
+    parseDeltaPhi_Cos_LUTS(
         scaleMap, "EG", "HTM", precisions["PRECISION-EG-HTM-Delta"], precisions["PRECISION-EG-HTM-Math"]);
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "EG", "MU", precisions["PRECISION-EG-MU-Delta"], precisions["PRECISION-EG-MU-Math"]);
@@ -774,6 +824,8 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "JET", "ETMHF", precisions["PRECISION-JET-ETMHF-Delta"], precisions["PRECISION-JET-ETMHF-Math"]);
     parseDeltaPhi_Cos_LUTS(
+        scaleMap, "JET", "HTMHF", precisions["PRECISION-JET-HTMHF-Delta"], precisions["PRECISION-JET-HTMHF-Math"]);
+    parseDeltaPhi_Cos_LUTS(
         scaleMap, "JET", "HTM", precisions["PRECISION-JET-HTM-Delta"], precisions["PRECISION-JET-HTM-Math"]);
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "JET", "MU", precisions["PRECISION-JET-MU-Delta"], precisions["PRECISION-JET-MU-Math"]);
@@ -785,6 +837,8 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "TAU", "ETMHF", precisions["PRECISION-TAU-ETMHF-Delta"], precisions["PRECISION-TAU-ETMHF-Math"]);
     parseDeltaPhi_Cos_LUTS(
+        scaleMap, "TAU", "HTMHF", precisions["PRECISION-TAU-HTMHF-Delta"], precisions["PRECISION-TAU-HTMHF-Math"]);
+    parseDeltaPhi_Cos_LUTS(
         scaleMap, "TAU", "HTM", precisions["PRECISION-TAU-HTM-Delta"], precisions["PRECISION-TAU-HTM-Math"]);
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "TAU", "MU", precisions["PRECISION-TAU-MU-Delta"], precisions["PRECISION-TAU-MU-Math"]);
@@ -793,6 +847,8 @@ bool l1t::TriggerMenuParser::parseScales(std::map<std::string, tmeventsetup::esS
         scaleMap, "MU", "ETM", precisions["PRECISION-MU-ETM-Delta"], precisions["PRECISION-MU-ETM-Math"]);
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "MU", "ETMHF", precisions["PRECISION-MU-ETMHF-Delta"], precisions["PRECISION-MU-ETMHF-Math"]);
+    parseDeltaPhi_Cos_LUTS(
+        scaleMap, "MU", "HTMHF", precisions["PRECISION-MU-HTMHF-Delta"], precisions["PRECISION-MU-HTMHF-Math"]);
     parseDeltaPhi_Cos_LUTS(
         scaleMap, "MU", "HTM", precisions["PRECISION-MU-HTM-Delta"], precisions["PRECISION-MU-HTM-Math"]);
     parseDeltaPhi_Cos_LUTS(
@@ -1178,7 +1234,13 @@ bool l1t::TriggerMenuParser::parseMuon(L1TUtmCondition condMu, unsigned int chip
 
         case esCutType::Eta: {
           if (etaWindows.size() < 5) {
-            etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+            if ((cut.getMinimum().index <= cut.getMaximum().index) ^
+                ((cut.getMinimum().index <= 255) ^ (cut.getMaximum().index <= 255))) {
+              etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+            } else {
+              edm::LogError("TriggerMenuParser")
+                  << "Invalid Eta Window for muon-condition (" << name << ")" << std::endl;
+            }
           } else {
             edm::LogError("TriggerMenuParser")
                 << "Too Many Eta Cuts for muon-condition (" << particle << ")" << std::endl;
@@ -1409,7 +1471,12 @@ bool l1t::TriggerMenuParser::parseMuonCorr(const L1TUtmObject* corrMu, unsigned 
 
       case esCutType::Eta: {
         if (etaWindows.size() < 5) {
-          etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+          if ((cut.getMinimum().index <= cut.getMaximum().index) ^
+              ((cut.getMinimum().index <= 255) ^ (cut.getMaximum().index <= 255))) {
+            etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+          } else {
+            edm::LogError("TriggerMenuParser") << "Invalid Eta Window for muon-condition (" << name << ")" << std::endl;
+          }
         } else {
           edm::LogError("TriggerMenuParser")
               << "Too Many Eta Cuts for muon-condition (" << particle << ")" << std::endl;
@@ -1782,7 +1849,13 @@ bool l1t::TriggerMenuParser::parseCalo(L1TUtmCondition condCalo, unsigned int ch
           break;
         case esCutType::Eta: {
           if (etaWindows.size() < 5) {
-            etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+            if ((cut.getMinimum().index <= cut.getMaximum().index) ^
+                ((cut.getMinimum().index <= 127) ^ (cut.getMaximum().index <= 127))) {
+              etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+            } else {
+              edm::LogError("TriggerMenuParser")
+                  << "Invalid Eta Window for calo-conditioni (" << name << ")" << std::endl;
+            }
           } else {
             edm::LogError("TriggerMenuParser")
                 << "Too Many Eta Cuts for calo-condition (" << particle << ")" << std::endl;
@@ -2009,7 +2082,12 @@ bool l1t::TriggerMenuParser::parseCaloCorr(const L1TUtmObject* corrCalo, unsigne
         break;
       case esCutType::Eta: {
         if (etaWindows.size() < 5) {
-          etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+          if ((cut.getMinimum().index <= cut.getMaximum().index) ^
+              ((cut.getMinimum().index <= 127) ^ (cut.getMaximum().index <= 127))) {
+            etaWindows.push_back({cut.getMinimum().index, cut.getMaximum().index});
+          } else {
+            edm::LogError("TriggerMenuParser") << "Invalid Eta Window for calo-condition (" << name << ")" << std::endl;
+          }
         } else {
           edm::LogError("TriggerMenuParser")
               << "Too Many Eta Cuts for calo-condition (" << particle << ")" << std::endl;
@@ -2182,6 +2260,9 @@ bool l1t::TriggerMenuParser::parseEnergySum(L1TUtmCondition condEnergySum, unsig
   } else if (condEnergySum.getType() == esConditionType::MissingEtHF) {
     energySumObjType = GlobalObject::gtETMHF;
     cType = TypeETMHF;
+  } else if (condEnergySum.getType() == esConditionType::MissingHtHF) {
+    energySumObjType = GlobalObject::gtHTMHF;
+    cType = TypeHTMHF;
   } else if (condEnergySum.getType() == esConditionType::TowerCount) {
     energySumObjType = GlobalObject::gtTowerCount;
     cType = TypeTowerCount;
@@ -2371,7 +2452,145 @@ bool l1t::TriggerMenuParser::parseEnergySum(L1TUtmCondition condEnergySum, unsig
 }
 
 /**
- * parseEnergySum Parse an "energy sum" condition and insert an entry to the conditions map
+ * parseEnergySumZdc Parse an "energy sum" condition from the ZDC subsystem and insert an entry to the conditions map
+ *
+ * @param node The corresponding node.
+ * @param name The name of the condition.
+ * @param chipNr The number of the chip this condition is located.
+ *
+ * @return "true" if succeeded, "false" if an error occurred.
+ *
+ */
+
+bool l1t::TriggerMenuParser::parseEnergySumZdc(L1TUtmCondition condEnergySumZdc,
+                                               unsigned int chipNr,
+                                               const bool corrFlag) {
+  //    XERCES_CPP_NAMESPACE_USE
+  using namespace tmeventsetup;
+
+  // get condition, particle name and type name
+
+  std::string condition = "calo";
+  std::string type = l1t2string(condEnergySumZdc.getType());
+  std::string name = l1t2string(condEnergySumZdc.getName());
+
+  LogDebug("TriggerMenuParser")
+      << "\n ******************************************\n      (in parseEnergySumZdc)\n condition = " << condition
+      << "\n type      = " << type << "\n name      = " << name;
+
+  // determine object type
+  GlobalObject energySumObjType;
+  GtConditionType cType;
+
+  if (condEnergySumZdc.getType() == esConditionType::ZDCPlus) {
+    LogDebug("TriggerMenuParser") << "ZDC signals: esConditionType::ZDCPlus " << std::endl;
+    energySumObjType = GlobalObject::gtZDCP;
+    cType = TypeZDCP;
+  } else if (condEnergySumZdc.getType() == esConditionType::ZDCMinus) {
+    LogDebug("TriggerMenuParser") << "ZDC signals: esConditionType::ZDCMinus " << std::endl;
+    energySumObjType = GlobalObject::gtZDCM;
+    cType = TypeZDCM;
+  } else {
+    edm::LogError("TriggerMenuParser") << "Wrong type for ZDC energy-sum condition (" << type << ")" << std::endl;
+    return false;
+  }
+
+  // global object
+  int nrObj = 1;
+
+  // temporary storage of the parameters
+  std::vector<EnergySumZdcTemplate::ObjectParameter> objParameter(nrObj);
+
+  //  Loop over the cuts for this object
+  int lowerThresholdInd = 0;
+  int upperThresholdInd = -1;
+
+  int cnt = 0;
+
+  // BLW TO DO: These needs to the added to the object rather than the whole condition.
+  int relativeBx = 0;
+  bool gEq = false;
+
+  //    l1t::EnergySumsObjectRequirement objPar = condEnergySumZdc.objectRequirement();
+
+  // Loop over objects and extract the cuts on the objects
+  const std::vector<L1TUtmObject>& objects = condEnergySumZdc.getObjects();
+  for (size_t jj = 0; jj < objects.size(); jj++) {
+    const L1TUtmObject& object = objects.at(jj);
+    gEq = (object.getComparisonOperator() == esComparisonOperator::GE);
+
+    //  BLW TO DO: This needs to be added to the Object Parameters
+    relativeBx = object.getBxOffset();
+
+    //  Loop over the cuts for this object
+    const std::vector<L1TUtmCut>& cuts = object.getCuts();
+    for (size_t kk = 0; kk < cuts.size(); kk++) {
+      const L1TUtmCut& cut = cuts.at(kk);
+
+      switch (cut.getCutType()) {
+        case esCutType::Threshold:
+          lowerThresholdInd = cut.getMinimum().index;
+          upperThresholdInd = cut.getMaximum().index;
+          break;
+
+        case esCutType::Count:
+          lowerThresholdInd = cut.getMinimum().index;
+          upperThresholdInd = 0xffffff;
+          break;
+
+        default:
+          break;
+      }  //end switch
+
+    }  //end loop over cuts
+
+    // Fill the object parameters
+    objParameter[cnt].etLowThreshold = lowerThresholdInd;
+    objParameter[cnt].etHighThreshold = upperThresholdInd;
+
+    // Output for debugging
+    LogDebug("TriggerMenuParser") << "\n      EnergySumZdc ET high threshold (hex) for energy sum object " << cnt
+                                  << " = " << std::hex << objParameter[cnt].etLowThreshold << " - "
+                                  << objParameter[cnt].etHighThreshold << std::dec;
+
+    cnt++;
+  }  //end loop over objects
+
+  // object types - all same energySumObjType
+  std::vector<GlobalObject> objType(nrObj, energySumObjType);
+
+  // now create a new energySum condition
+
+  EnergySumZdcTemplate energySumCond(name);
+
+  energySumCond.setCondType(cType);
+  energySumCond.setObjectType(objType);
+  energySumCond.setCondGEq(gEq);
+  energySumCond.setCondChipNr(chipNr);
+  energySumCond.setCondRelativeBx(relativeBx);
+
+  energySumCond.setConditionParameter(objParameter);
+
+  if (edm::isDebugEnabled()) {
+    std::ostringstream myCoutStream;
+    energySumCond.print(myCoutStream);
+    LogTrace("TriggerMenuParser") << myCoutStream.str() << "\n" << std::endl;
+  }
+
+  // insert condition into the map
+  if (!insertConditionIntoMap(energySumCond, chipNr)) {
+    edm::LogError("TriggerMenuParser") << "    Error: duplicate condition (" << name << ")" << std::endl;
+
+    return false;
+  } else {
+    (m_vecEnergySumZdcTemplate[chipNr]).push_back(energySumCond);
+  }
+  //
+  return true;
+}
+
+/**
+ * parseEnergySumCorr Parse an "energy sum" correlation condition and insert an entry to the conditions map
  *
  * @param node The corresponding node.
  * @param name The name of the condition.
@@ -2409,6 +2628,9 @@ bool l1t::TriggerMenuParser::parseEnergySumCorr(const L1TUtmObject* corrESum, un
   } else if (corrESum->getType() == esObjectType::ETMHF) {
     energySumObjType = GlobalObject::gtETMHF;
     cType = TypeETMHF;
+  } else if (corrESum->getType() == esObjectType::HTMHF) {
+    energySumObjType = GlobalObject::gtHTMHF;
+    cType = TypeHTMHF;
   } else if (corrESum->getType() == esObjectType::TOWERCOUNT) {
     energySumObjType = GlobalObject::gtTowerCount;
     cType = TypeTowerCount;
@@ -2540,6 +2762,128 @@ bool l1t::TriggerMenuParser::parseEnergySumCorr(const L1TUtmObject* corrESum, un
   return true;
 }
 
+/**                                                                                                                                                            
+ * parseEnergySumCorr Parse an "energy sum" correlation condition and insert an entry to the conditions map                                                    
+ *                                                                                                                                                             
+ * @param node The corresponding node.                                                                                                                        
+ * @param name The name of the condition.                                                                                                                      
+ * @param chipNr The number of the chip this condition is located.                                                                                             
+ *                                                                                                                                                             
+ * @return "true" if succeeded, "false" if an error occurred.                                                                                                  
+ *                                                                                                                                                             
+ */
+
+bool l1t::TriggerMenuParser::parseAXOL1TL(L1TUtmCondition condAXOL1TL, unsigned int chipNr) {
+  using namespace tmeventsetup;
+
+  // get condition, particle name and particle type
+  std::string condition = "axol1tl";
+  std::string type = l1t2string(condAXOL1TL.getType());
+  std::string name = l1t2string(condAXOL1TL.getName());
+
+  LogDebug("TriggerMenuParser") << " ****************************************** " << std::endl
+                                << "     (in parseAXOL1TL) " << std::endl
+                                << " condition = " << condition << std::endl
+                                << " type      = " << type << std::endl
+                                << " name      = " << name << std::endl;
+
+  const int nrObj = 1;
+  GtConditionType cType = TypeAXOL1TL;
+
+  std::vector<AXOL1TLTemplate::ObjectParameter> objParameter(nrObj);
+
+  if (int(condAXOL1TL.getObjects().size()) != nrObj) {
+    edm::LogError("TriggerMenuParser") << " condAXOL1TL objects: nrObj = " << nrObj
+                                       << "condAXOL1TL.getObjects().size() = " << condAXOL1TL.getObjects().size()
+                                       << std::endl;
+    return false;
+  }
+
+  // Get the axol1tl object
+  L1TUtmObject object = condAXOL1TL.getObjects().at(0);
+  int relativeBx = object.getBxOffset();
+  bool gEq = (object.getComparisonOperator() == esComparisonOperator::GE);
+
+  //Loop over cuts for this  object
+  int lowerThresholdInd = 0;
+  int upperThresholdInd = -1;
+
+  //save model and threshold
+  std::string model = "";
+
+  // for UTM v12+
+  if (object.getType() == tmeventsetup::Axol1tl) {
+    const std::vector<L1TUtmCut>& cuts = object.getCuts();
+    for (size_t kk = 0; kk < cuts.size(); kk++) {
+      const L1TUtmCut& cut = cuts.at(kk);
+
+      //save model
+      if (cut.getCutType() == tmeventsetup::Model) {
+        model = cut.getData();
+      }
+      //save score
+      else if (cut.getCutType() == esCutType::Score) {
+        lowerThresholdInd = cut.getMinimum().value;
+        upperThresholdInd = cut.getMaximum().value;
+      }  //end else if
+    }  //end cut loop
+  }  //end if getType
+  // LEGACY
+  // for UTM pre v12
+  else if (condAXOL1TL.getType() == esConditionType::AnomalyDetectionTrigger) {
+    // hard-code model version for legacy Menu
+    model = "v3";
+
+    const std::vector<L1TUtmCut>& cuts = object.getCuts();
+    for (size_t kk = 0; kk < cuts.size(); kk++) {
+      const L1TUtmCut& cut = cuts.at(kk);
+      if (cut.getCutType() == esCutType::AnomalyScore) {
+        lowerThresholdInd = cut.getMinimum().value;
+        upperThresholdInd = cut.getMaximum().value;
+        break;
+      }
+    }  //end cut loop
+  } else {
+    edm::LogError("TriggerMenuParser") << "    Error: not a proper AXOL1TL condition" << std::endl;
+    return false;
+  }
+
+  // check model version is not empty
+  if (model.empty()) {
+    edm::LogError("TriggerMenuParser") << "    Error: AXOL1TL movel version is empty" << std::endl;
+    return false;
+  }
+
+  //fill object params
+  objParameter[0].minAXOL1TLThreshold = lowerThresholdInd;
+  objParameter[0].maxAXOL1TLThreshold = upperThresholdInd;
+
+  // create a new AXOL1TL  condition
+  AXOL1TLTemplate axol1tlCond(name);
+  axol1tlCond.setCondType(cType);
+  axol1tlCond.setCondGEq(gEq);
+  axol1tlCond.setCondChipNr(chipNr);
+  axol1tlCond.setCondRelativeBx(relativeBx);
+  axol1tlCond.setConditionParameter(objParameter);
+  axol1tlCond.setModelVersion(model);
+
+  if (edm::isDebugEnabled()) {
+    std::ostringstream myCoutStream;
+    axol1tlCond.print(myCoutStream);
+    LogTrace("TriggerMenuParser") << myCoutStream.str() << "\n" << std::endl;
+  }
+
+  // check that the condition does not exist already in the map
+  if (!insertConditionIntoMap(axol1tlCond, chipNr)) {
+    edm::LogError("TriggerMenuParser") << "    Error: duplicate AXOL1TL condition (" << name << ")" << std::endl;
+    return false;
+  }
+
+  (m_vecAXOL1TLTemplate[chipNr]).push_back(axol1tlCond);
+
+  return true;
+}
+
 /**
  * parseExternal Parse an External condition and
  * insert an entry to the conditions map
@@ -2610,6 +2954,75 @@ bool l1t::TriggerMenuParser::parseExternal(L1TUtmCondition condExt, unsigned int
   } else {
     (m_vecExternalTemplate[chipNr]).push_back(externalCond);
   }
+
+  return true;
+}
+
+// Parse the CICADA condition and insert the entry into the conditions mapping
+bool l1t::TriggerMenuParser::parseCICADA(L1TUtmCondition condCICADA, unsigned int chipNr) {
+  using namespace tmeventsetup;
+
+  std::string condition = "cicada";
+  std::string type = l1t2string(condCICADA.getType());
+  std::string name = l1t2string(condCICADA.getName());
+
+  LogDebug("TriggerMenuParser") << " ****************************************** " << std::endl
+                                << "     (in parseCICADA) " << std::endl
+                                << " condition = " << condition << std::endl
+                                << " type      = " << type << std::endl
+                                << " name      = " << name << std::endl;
+  const int nrObj = 1;
+  GtConditionType cType = TypeCICADA;
+
+  std::vector<CICADATemplate::ObjectParameter> objParameter(nrObj);
+
+  if (int(condCICADA.getObjects().size()) != nrObj) {
+    edm::LogError("TriggerMenuParser") << " condCICADA objects: nrObj = " << nrObj
+                                       << "condCICADA.getObjects().size() = " << condCICADA.getObjects().size()
+                                       << std::endl;
+    return false;
+  }
+
+  L1TUtmObject object = condCICADA.getObjects().at(0);
+  int relativeBx = object.getBxOffset();
+  bool gEq = (object.getComparisonOperator() == esComparisonOperator::GE);
+
+  float lowerThresholdInd = 0;  //May need to be float to match CICADA?
+  float upperThresholdInd = -1;
+
+  const std::vector<L1TUtmCut>& cuts = object.getCuts();
+  for (size_t kk = 0; kk < cuts.size(); kk++) {
+    const L1TUtmCut& cut = cuts.at(kk);
+
+    switch (cut.getCutType()) {
+      case esCutType::CicadaScore:
+        lowerThresholdInd = cut.getMinimum().value;
+        upperThresholdInd = cut.getMaximum().value;
+    }
+  }
+
+  objParameter[0].minCICADAThreshold = lowerThresholdInd;
+  objParameter[0].maxCICADAThreshold = upperThresholdInd;
+
+  CICADATemplate cicadaCond(name);
+  cicadaCond.setCondType(cType);
+  cicadaCond.setCondGEq(gEq);
+  cicadaCond.setCondChipNr(chipNr);
+  cicadaCond.setCondRelativeBx(relativeBx);
+  cicadaCond.setConditionParameter(objParameter);
+
+  if (edm::isDebugEnabled()) {
+    std::ostringstream myCoutStream;
+    cicadaCond.print(myCoutStream);
+    LogTrace("TriggerMenuParser") << myCoutStream.str() << "\n" << std::endl;
+  }
+
+  if (!insertConditionIntoMap(cicadaCond, chipNr)) {
+    edm::LogError("TriggerMenuParser") << "   Error: duplicate CICADA condition (" << name << ")" << std::endl;
+    return false;
+  }
+
+  (m_vecCICADATemplate[chipNr]).push_back(cicadaCond);
 
   return true;
 }
@@ -2751,9 +3164,9 @@ bool l1t::TriggerMenuParser::parseCorrelation(L1TUtmCondition corrCond, unsigned
         corrParameter.maxMassCutValue = (long long)(maxV * pow(10., cut.getMaximum().index));
         corrParameter.precMassCut = cut.getMinimum().index;
         cutType = cutType | 0x40;  // Note:    0x40 (MassUpt) is next available bit after 0x20 (TwoBodyPt)
-      }                            // Careful: cutType carries same info as esCutType, but is hard coded!!
-    }                              //          This seems like a historical hack, which may be error prone.
-  }                                //          cutType is defined here, for use later in CorrCondition.cc
+      }  // Careful: cutType carries same info as esCutType, but is hard coded!!
+    }  //          This seems like a historical hack, which may be error prone.
+  }  //          cutType is defined here, for use later in CorrCondition.cc
   corrParameter.corrCutType = cutType;
 
   // Get the two objects that form the legs
@@ -2839,7 +3252,8 @@ bool l1t::TriggerMenuParser::parseCorrelation(L1TUtmCondition corrCond, unsigned
       condCateg[jj] = CondCalo;
 
     } else if (object.getType() == esObjectType::ETM || object.getType() == esObjectType::ETMHF ||
-               object.getType() == esObjectType::TOWERCOUNT || object.getType() == esObjectType::HTM) {
+               object.getType() == esObjectType::HTMHF || object.getType() == esObjectType::TOWERCOUNT ||
+               object.getType() == esObjectType::HTM) {
       // we have Energy Sum
       parseEnergySumCorr(&object, chipNr);
       corrIndexVal[jj] = (m_corEnergySumTemplate[chipNr]).size() - 1;
@@ -2855,6 +3269,9 @@ bool l1t::TriggerMenuParser::parseCorrelation(L1TUtmCondition corrCond, unsigned
         } break;
         case esObjectType::ETMHF: {
           objType[jj] = GlobalObject::gtETMHF;
+        } break;
+        case esObjectType::HTMHF: {
+          objType[jj] = GlobalObject::gtHTMHF;
         } break;
         case esObjectType::TOWERCOUNT: {
           objType[jj] = GlobalObject::gtTowerCount;
@@ -3292,7 +3709,8 @@ bool l1t::TriggerMenuParser::parseCorrelationWithOverlapRemoval(const L1TUtmCond
       condCateg[jj] = CondCalo;
 
     } else if (object.getType() == esObjectType::ETM || object.getType() == esObjectType::ETMHF ||
-               object.getType() == esObjectType::TOWERCOUNT || object.getType() == esObjectType::HTM) {
+               object.getType() == esObjectType::HTMHF || object.getType() == esObjectType::TOWERCOUNT ||
+               object.getType() == esObjectType::HTM) {
       // we have Energy Sum
       parseEnergySumCorr(&object, chipNr);
       corrIndexVal[jj] = (m_corEnergySumTemplate[chipNr]).size() - 1;
@@ -3308,6 +3726,9 @@ bool l1t::TriggerMenuParser::parseCorrelationWithOverlapRemoval(const L1TUtmCond
         } break;
         case esObjectType::ETMHF: {
           objType[jj] = GlobalObject::gtETMHF;
+        } break;
+        case esObjectType::HTMHF: {
+          objType[jj] = GlobalObject::gtHTMHF;
         } break;
         case esObjectType::TOWERCOUNT: {
           objType[jj] = GlobalObject::gtTowerCount;

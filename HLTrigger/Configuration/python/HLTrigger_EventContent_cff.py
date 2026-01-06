@@ -1,27 +1,29 @@
 import FWCore.ParameterSet.Config as cms
 
-# EventContent for HLT related products.
+# EventContent for HLT-related products.
 
 # This file exports the following EventContent blocks:
-#   HLTriggerRAW  HLTriggerRECO  HLTriggerAOD (without DEBUG products)
-#   HLTDebugRAW   HLTDebugFEVT                (with    DEBUG products)
-#   HLTScouting                               (with Scouting products)
+#   HLTrigger(RAW|RECO|AOD|MINIAOD{SIM}) [without DEBUG products]
+#   HLTDebug(RAW|FEVT)                   [with    DEBUG products]
+#   HLTScouting                          [only Scouting products]
 #
 # as these are used in Configuration/EventContent
 #
-HLTriggerRAW  = cms.PSet(
+
+HLTriggerRAW = cms.PSet(
     outputCommands = cms.vstring( *(
         'drop *_hlt*_*_*',
         'keep FEDRawDataCollection_rawDataCollector_*_*',
-        'keep FEDRawDataCollection_source_*_*',
         'keep GlobalObjectMapRecord_hltGtStage2ObjectMap_*_*',
         'keep edmTriggerResults_*_*_*',
         'keep triggerTriggerEvent_*_*_*',
         'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltScoutingEgammaPacker_*_*',
-        'keep *_hltScoutingMuonPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
         'keep *_hltScoutingPFPacker_*_*',
         'keep *_hltScoutingPrimaryVertexPacker_*_*',
+        'keep *_hltScoutingRecHitPacker_*_*',
         'keep *_hltScoutingTrackPacker_*_*',
         'keep edmTriggerResults_*_*_*'
     ) )
@@ -35,15 +37,17 @@ HLTriggerRECO = cms.PSet(
         'keep triggerTriggerEvent_*_*_*',
         'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltScoutingEgammaPacker_*_*',
-        'keep *_hltScoutingMuonPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
         'keep *_hltScoutingPFPacker_*_*',
         'keep *_hltScoutingPrimaryVertexPacker_*_*',
+        'keep *_hltScoutingRecHitPacker_*_*',
         'keep *_hltScoutingTrackPacker_*_*',
         'keep edmTriggerResults_*_*_*'
     ) )
 )
 
-HLTriggerAOD  = cms.PSet(
+HLTriggerAOD = cms.PSet(
     outputCommands = cms.vstring( *(
         'drop *_hlt*_*_*',
         'keep GlobalObjectMapRecord_hltGtStage2ObjectMap_*_*',
@@ -51,7 +55,38 @@ HLTriggerAOD  = cms.PSet(
         'keep triggerTriggerEvent_*_*_*',
         'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltScoutingEgammaPacker_*_*',
-        'keep *_hltScoutingMuonPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
+        'keep *_hltScoutingPFPacker_*_*',
+        'keep *_hltScoutingPrimaryVertexPacker_*_*',
+        'keep *_hltScoutingRecHitPacker_*_*',
+        'keep *_hltScoutingTrackPacker_*_*',
+        'keep edmTriggerResults_*_*_*'
+    ) )
+)
+
+HLTriggerMINIAOD = cms.PSet(
+    outputCommands = cms.vstring( *(
+        'drop *_hlt*_*_*',
+        'keep *_hltFEDSelectorL1_*_*',
+        'keep *_hltScoutingEgammaPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
+        'keep *_hltScoutingPFPacker_*_*',
+        'keep *_hltScoutingPrimaryVertexPacker_*_*',
+        'keep *_hltScoutingRecHitPacker_*_*',
+        'keep *_hltScoutingTrackPacker_*_*',
+        'keep edmTriggerResults_*_*_*'
+    ) )
+)
+
+HLTriggerMINIAODSIM = cms.PSet(
+    outputCommands = cms.vstring( *(
+        'drop *_hlt*_*_*',
+        'keep *_hltFEDSelectorL1_*_*',
+        'keep *_hltScoutingEgammaPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
         'keep *_hltScoutingPFPacker_*_*',
         'keep *_hltScoutingPrimaryVertexPacker_*_*',
         'keep *_hltScoutingTrackPacker_*_*',
@@ -59,7 +94,7 @@ HLTriggerAOD  = cms.PSet(
     ) )
 )
 
-HLTDebugRAW   = cms.PSet(
+HLTDebugRAW = cms.PSet(
     outputCommands = cms.vstring( *(
         'drop *_hlt*_*_*',
         'keep *_hltAK4CaloJetsCorrectedIDPassed_*_*',
@@ -68,6 +103,7 @@ HLTDebugRAW   = cms.PSet(
         'keep *_hltAK4PFJetsCorrected_*_*',
         'keep *_hltAK4PFJetsForTaus_*_*',
         'keep *_hltAK4PFJets_*_*',
+        'keep *_hltAK8PFJets_*_*',
         'keep *_hltAlCaEtaEBRechitsToDigis_*_*',
         'keep *_hltAlCaEtaEERechitsToDigis_*_*',
         'keep *_hltAlCaEtaRecHitsFilterEEonlyRegional_etaEcalRecHitsES_*',
@@ -78,30 +114,32 @@ HLTDebugRAW   = cms.PSet(
         'keep *_hltBSoftMuonMu5L3_*_*',
         'keep *_hltCsc2DRecHits_*_*',
         'keep *_hltCscSegments_*_*',
+        'keep *_hltCtfWithMaterialTracksP5_*_*',
         'keep *_hltDeepBLifetimeTagInfosPF_*_*',
         'keep *_hltDeepCombinedSecondaryVertexBJetTagsCalo_*_*',
-        'keep *_hltDeepCombinedSecondaryVertexBJetTagsInfosCalo_*_*',
-        'keep *_hltDeepCombinedSecondaryVertexBJetTagsInfos_*_*',
         'keep *_hltDeepCombinedSecondaryVertexBJetTagsPF_*_*',
         'keep *_hltDeepSecondaryVertexTagInfosPF_*_*',
         'keep *_hltDisplacedhltIter4PFlowTrackSelectionHighPurity_*_*',
+        'keep *_hltDoubletRecoveryPFlowCtfWithMaterialTracks_*_*',
+        'keep *_hltDoubletRecoveryPFlowTrackSelectionHighPurityPPOnAA_*_*',
+        'keep *_hltDoubletRecoveryPFlowTrackSelectionHighPurity_*_*',
         'keep *_hltDt4DSegments_*_*',
         'keep *_hltEcalPhiSymFilter_*_*',
         'keep *_hltEcalRecHit_*_*',
         'keep *_hltEgammaCandidates_*_*',
-        'keep *_hltEgammaGsfElectrons_*_*',
         'keep *_hltEgammaGsfTracks_*_*',
-        'keep *_hltElectronsVertex_*_*',
-        'keep *_hltFEDSelectorTCDS_*_*',
+        'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltFastPVPixelTracksMerger_*_*',
         'keep *_hltFastPVPixelTracksRecover_*_*',
         'keep *_hltFastPVPixelTracks_*_*',
         'keep *_hltFastPVPixelVertices_*_*',
         'keep *_hltFastPixelBLifetimeL3Associator_*_*',
         'keep *_hltFastPrimaryVertex_*_*',
-        'keep *_hltGemRecHits_*_*',
+        'keep *_hltFixedGridRhoFastjetAll_*_*',
+        'keep *_hltFullSiStripRawToClustersFacility_*_*',
+        'keep *_hltGlbTrkMuonCandsNoVtx_*_*',
         'keep *_hltGtStage2Digis_*_*',
-        'keep *_hltGtStage2ObjectMap_*_*',
+        'keep *_hltHITrackingSiStripRawToClustersFacilityFullZeroSuppression_*_*',
         'keep *_hltHbhereco_*_*',
         'keep *_hltHfreco_*_*',
         'keep *_hltHoreco_*_*',
@@ -109,9 +147,8 @@ HLTDebugRAW   = cms.PSet(
         'keep *_hltInclusiveSecondaryVertexFinderTagInfos_*_*',
         'keep *_hltIsolPixelTrackProdHB_*_*',
         'keep *_hltIsolPixelTrackProdHE_*_*',
-        'keep *_hltIter0ElectronsTrackSelectionHighPurity_*_*',
-        'keep *_hltIter0HighPtTkMuTrackSelectionHighPurity_*_*',
-        'keep *_hltIter2ForElectronsMerged_*_*',
+        'keep *_hltIter0PFlowCtfWithMaterialTracks_*_*',
+        'keep *_hltIter0PFlowTrackSelectionHighPurity_*_*',
         'keep *_hltIter2MergedForDisplaced_*_*',
         'keep *_hltIterL3GlbMuon_*_*',
         'keep *_hltIterL3MuonAndMuonFromL1Merged_*_*',
@@ -144,20 +181,20 @@ HLTDebugRAW   = cms.PSet(
         'keep *_hltL3TrajSeedOIState_*_*',
         'keep *_hltL3TrajectorySeed_*_*',
         'keep *_hltMergedTracksForBTag_*_*',
+        'keep *_hltMergedTracksPPOnAA_*_*',
+        'keep *_hltMergedTracksSelector_*_*',
         'keep *_hltMergedTracks_*_*',
         'keep *_hltMet_*_*',
         'keep *_hltMuonCSCDigis_*_*',
         'keep *_hltMuonCSCDigis_MuonCSCStripDigi_*',
         'keep *_hltMuonCSCDigis_MuonCSCWireDigi_*',
         'keep *_hltMuonDTDigis_*_*',
-        'keep *_hltMuonGEMDigis_AMC13Status_*',
-        'keep *_hltMuonGEMDigis_AMCStatus_*',
-        'keep *_hltMuonGEMDigis_OHStatus_*',
-        'keep *_hltMuonGEMDigis_VFATStatus_*',
         'keep *_hltMuonRPCDigis_*_*',
         'keep *_hltOnlineBeamSpot_*_*',
         'keep *_hltPFJetForBtag_*_*',
         'keep *_hltPFJetForPNetAK8_*_*',
+        'keep *_hltPFJetsCorrectedMatchedToCaloJets10AK8_*_*',
+        'keep *_hltPFJetsCorrectedMatchedToCaloJets10_*_*',
         'keep *_hltPFMETNoMuProducer_*_*',
         'keep *_hltPFMETProducer_*_*',
         'keep *_hltPFMETTypeOne_*_*',
@@ -169,28 +206,33 @@ HLTDebugRAW   = cms.PSet(
         'keep *_hltParticleFlow_*_*',
         'keep *_hltParticleNetDiscriminatorsJetTagsAK8_*_*',
         'keep *_hltParticleNetDiscriminatorsJetTags_*_*',
+        'keep *_hltParticleNetJetTagInfos_*_*',
+        'keep *_hltPixelTracksPPOnAA_*_*',
         'keep *_hltPixelTracks_*_*',
+        'keep *_hltPixelVerticesPPOnAA_*_*',
         'keep *_hltPixelVertices_*_*',
         'keep *_hltRpcRecHits_*_*',
         'keep *_hltSelector4CentralJetsL1FastJet_*_*',
-        'keep *_hltSelector8CentralJetsL1FastJet_*_*',
         'keep *_hltSelectorJets20L1FastJet_*_*',
+        'keep *_hltSiPixelClustersAfterSplittingPPOnAA_*_*',
         'keep *_hltSiPixelClustersCache_*_*',
         'keep *_hltSiPixelClusters_*_*',
         'keep *_hltSiStripClusterizerForRawPrime_*_*',
         'keep *_hltSiStripClusters2ApproxClusters_*_*',
-        'keep *_hltSiStripClusters_*_*',
+        'keep *_hltSiStripRawToClustersFacilityOnDemand_*_*',
         'keep *_hltSiStripRawToClustersFacility_*_*',
         'keep *_hltTowerMakerForAll_*_*',
         'keep *_hltTriggerSummaryAOD_*_*',
         'keep *_hltTriggerSummaryRAW_*_*',
+        'keep *_hltTrimmedPixelVerticesPPOnAA_*_*',
         'keep *_hltTrimmedPixelVertices_*_*',
         'keep *_hltVerticesL3_*_*',
+        'keep *_hltVerticesPFFilterPPOnAA_*_*',
         'keep *_hltVerticesPFFilter_*_*',
         'keep *_hltVerticesPFSelector_*_*',
+        'keep DetIds_hltSiStripRawToDigi_*_*',
         'keep FEDRawDataCollection_rawDataCollector_*_*',
         'keep FEDRawDataCollection_rawDataRepacker_*_*',
-        'keep FEDRawDataCollection_source_*_*',
         'keep GlobalObjectMapRecord_hltGtStage2ObjectMap_*_*',
         'keep L2MuonTrajectorySeeds_hltL2MuonSeeds_*_*',
         'keep L3MuonTrajectorySeeds_hltL3TrajSeedOIState_*_*',
@@ -214,15 +256,17 @@ HLTDebugRAW   = cms.PSet(
         'keep triggerTriggerFilterObjectWithRefs_*_*_*',
         'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltScoutingEgammaPacker_*_*',
-        'keep *_hltScoutingMuonPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
         'keep *_hltScoutingPFPacker_*_*',
         'keep *_hltScoutingPrimaryVertexPacker_*_*',
+        'keep *_hltScoutingRecHitPacker_*_*',
         'keep *_hltScoutingTrackPacker_*_*',
         'keep edmTriggerResults_*_*_*'
     ) )
 )
 
-HLTDebugFEVT  = cms.PSet(
+HLTDebugFEVT = cms.PSet(
     outputCommands = cms.vstring( *(
         'drop *_hlt*_*_*',
         'keep *_hltAK4CaloJetsCorrectedIDPassed_*_*',
@@ -231,6 +275,7 @@ HLTDebugFEVT  = cms.PSet(
         'keep *_hltAK4PFJetsCorrected_*_*',
         'keep *_hltAK4PFJetsForTaus_*_*',
         'keep *_hltAK4PFJets_*_*',
+        'keep *_hltAK8PFJets_*_*',
         'keep *_hltAlCaEtaEBRechitsToDigis_*_*',
         'keep *_hltAlCaEtaEERechitsToDigis_*_*',
         'keep *_hltAlCaEtaRecHitsFilterEEonlyRegional_etaEcalRecHitsES_*',
@@ -241,30 +286,32 @@ HLTDebugFEVT  = cms.PSet(
         'keep *_hltBSoftMuonMu5L3_*_*',
         'keep *_hltCsc2DRecHits_*_*',
         'keep *_hltCscSegments_*_*',
+        'keep *_hltCtfWithMaterialTracksP5_*_*',
         'keep *_hltDeepBLifetimeTagInfosPF_*_*',
         'keep *_hltDeepCombinedSecondaryVertexBJetTagsCalo_*_*',
-        'keep *_hltDeepCombinedSecondaryVertexBJetTagsInfosCalo_*_*',
-        'keep *_hltDeepCombinedSecondaryVertexBJetTagsInfos_*_*',
         'keep *_hltDeepCombinedSecondaryVertexBJetTagsPF_*_*',
         'keep *_hltDeepSecondaryVertexTagInfosPF_*_*',
         'keep *_hltDisplacedhltIter4PFlowTrackSelectionHighPurity_*_*',
+        'keep *_hltDoubletRecoveryPFlowCtfWithMaterialTracks_*_*',
+        'keep *_hltDoubletRecoveryPFlowTrackSelectionHighPurityPPOnAA_*_*',
+        'keep *_hltDoubletRecoveryPFlowTrackSelectionHighPurity_*_*',
         'keep *_hltDt4DSegments_*_*',
         'keep *_hltEcalPhiSymFilter_*_*',
         'keep *_hltEcalRecHit_*_*',
         'keep *_hltEgammaCandidates_*_*',
-        'keep *_hltEgammaGsfElectrons_*_*',
         'keep *_hltEgammaGsfTracks_*_*',
-        'keep *_hltElectronsVertex_*_*',
-        'keep *_hltFEDSelectorTCDS_*_*',
+        'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltFastPVPixelTracksMerger_*_*',
         'keep *_hltFastPVPixelTracksRecover_*_*',
         'keep *_hltFastPVPixelTracks_*_*',
         'keep *_hltFastPVPixelVertices_*_*',
         'keep *_hltFastPixelBLifetimeL3Associator_*_*',
         'keep *_hltFastPrimaryVertex_*_*',
-        'keep *_hltGemRecHits_*_*',
+        'keep *_hltFixedGridRhoFastjetAll_*_*',
+        'keep *_hltFullSiStripRawToClustersFacility_*_*',
+        'keep *_hltGlbTrkMuonCandsNoVtx_*_*',
         'keep *_hltGtStage2Digis_*_*',
-        'keep *_hltGtStage2ObjectMap_*_*',
+        'keep *_hltHITrackingSiStripRawToClustersFacilityFullZeroSuppression_*_*',
         'keep *_hltHbhereco_*_*',
         'keep *_hltHfreco_*_*',
         'keep *_hltHoreco_*_*',
@@ -272,9 +319,8 @@ HLTDebugFEVT  = cms.PSet(
         'keep *_hltInclusiveSecondaryVertexFinderTagInfos_*_*',
         'keep *_hltIsolPixelTrackProdHB_*_*',
         'keep *_hltIsolPixelTrackProdHE_*_*',
-        'keep *_hltIter0ElectronsTrackSelectionHighPurity_*_*',
-        'keep *_hltIter0HighPtTkMuTrackSelectionHighPurity_*_*',
-        'keep *_hltIter2ForElectronsMerged_*_*',
+        'keep *_hltIter0PFlowCtfWithMaterialTracks_*_*',
+        'keep *_hltIter0PFlowTrackSelectionHighPurity_*_*',
         'keep *_hltIter2MergedForDisplaced_*_*',
         'keep *_hltIterL3GlbMuon_*_*',
         'keep *_hltIterL3MuonAndMuonFromL1Merged_*_*',
@@ -307,20 +353,20 @@ HLTDebugFEVT  = cms.PSet(
         'keep *_hltL3TrajSeedOIState_*_*',
         'keep *_hltL3TrajectorySeed_*_*',
         'keep *_hltMergedTracksForBTag_*_*',
+        'keep *_hltMergedTracksPPOnAA_*_*',
+        'keep *_hltMergedTracksSelector_*_*',
         'keep *_hltMergedTracks_*_*',
         'keep *_hltMet_*_*',
         'keep *_hltMuonCSCDigis_*_*',
         'keep *_hltMuonCSCDigis_MuonCSCStripDigi_*',
         'keep *_hltMuonCSCDigis_MuonCSCWireDigi_*',
         'keep *_hltMuonDTDigis_*_*',
-        'keep *_hltMuonGEMDigis_AMC13Status_*',
-        'keep *_hltMuonGEMDigis_AMCStatus_*',
-        'keep *_hltMuonGEMDigis_OHStatus_*',
-        'keep *_hltMuonGEMDigis_VFATStatus_*',
         'keep *_hltMuonRPCDigis_*_*',
         'keep *_hltOnlineBeamSpot_*_*',
         'keep *_hltPFJetForBtag_*_*',
         'keep *_hltPFJetForPNetAK8_*_*',
+        'keep *_hltPFJetsCorrectedMatchedToCaloJets10AK8_*_*',
+        'keep *_hltPFJetsCorrectedMatchedToCaloJets10_*_*',
         'keep *_hltPFMETNoMuProducer_*_*',
         'keep *_hltPFMETProducer_*_*',
         'keep *_hltPFMETTypeOne_*_*',
@@ -332,28 +378,33 @@ HLTDebugFEVT  = cms.PSet(
         'keep *_hltParticleFlow_*_*',
         'keep *_hltParticleNetDiscriminatorsJetTagsAK8_*_*',
         'keep *_hltParticleNetDiscriminatorsJetTags_*_*',
+        'keep *_hltParticleNetJetTagInfos_*_*',
+        'keep *_hltPixelTracksPPOnAA_*_*',
         'keep *_hltPixelTracks_*_*',
+        'keep *_hltPixelVerticesPPOnAA_*_*',
         'keep *_hltPixelVertices_*_*',
         'keep *_hltRpcRecHits_*_*',
         'keep *_hltSelector4CentralJetsL1FastJet_*_*',
-        'keep *_hltSelector8CentralJetsL1FastJet_*_*',
         'keep *_hltSelectorJets20L1FastJet_*_*',
+        'keep *_hltSiPixelClustersAfterSplittingPPOnAA_*_*',
         'keep *_hltSiPixelClustersCache_*_*',
         'keep *_hltSiPixelClusters_*_*',
         'keep *_hltSiStripClusterizerForRawPrime_*_*',
         'keep *_hltSiStripClusters2ApproxClusters_*_*',
-        'keep *_hltSiStripClusters_*_*',
+        'keep *_hltSiStripRawToClustersFacilityOnDemand_*_*',
         'keep *_hltSiStripRawToClustersFacility_*_*',
         'keep *_hltTowerMakerForAll_*_*',
         'keep *_hltTriggerSummaryAOD_*_*',
         'keep *_hltTriggerSummaryRAW_*_*',
+        'keep *_hltTrimmedPixelVerticesPPOnAA_*_*',
         'keep *_hltTrimmedPixelVertices_*_*',
         'keep *_hltVerticesL3_*_*',
+        'keep *_hltVerticesPFFilterPPOnAA_*_*',
         'keep *_hltVerticesPFFilter_*_*',
         'keep *_hltVerticesPFSelector_*_*',
+        'keep DetIds_hltSiStripRawToDigi_*_*',
         'keep FEDRawDataCollection_rawDataCollector_*_*',
         'keep FEDRawDataCollection_rawDataRepacker_*_*',
-        'keep FEDRawDataCollection_source_*_*',
         'keep GlobalObjectMapRecord_hltGtStage2ObjectMap_*_*',
         'keep L2MuonTrajectorySeeds_hltL2MuonSeeds_*_*',
         'keep L3MuonTrajectorySeeds_hltL3TrajSeedOIState_*_*',
@@ -377,23 +428,26 @@ HLTDebugFEVT  = cms.PSet(
         'keep triggerTriggerFilterObjectWithRefs_*_*_*',
         'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltScoutingEgammaPacker_*_*',
-        'keep *_hltScoutingMuonPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
         'keep *_hltScoutingPFPacker_*_*',
         'keep *_hltScoutingPrimaryVertexPacker_*_*',
+        'keep *_hltScoutingRecHitPacker_*_*',
         'keep *_hltScoutingTrackPacker_*_*',
         'keep edmTriggerResults_*_*_*'
     ) )
 )
 
-HLTScouting   = cms.PSet(
+HLTScouting = cms.PSet(
     outputCommands = cms.vstring( *(
         'keep *_hltFEDSelectorL1_*_*',
         'keep *_hltScoutingEgammaPacker_*_*',
-        'keep *_hltScoutingMuonPacker_*_*',
+        'keep *_hltScoutingMuonPackerNoVtx_*_*',
+        'keep *_hltScoutingMuonPackerVtx_*_*',
         'keep *_hltScoutingPFPacker_*_*',
         'keep *_hltScoutingPrimaryVertexPacker_*_*',
+        'keep *_hltScoutingRecHitPacker_*_*',
         'keep *_hltScoutingTrackPacker_*_*',
         'keep edmTriggerResults_*_*_*'
     ) )
 )
-

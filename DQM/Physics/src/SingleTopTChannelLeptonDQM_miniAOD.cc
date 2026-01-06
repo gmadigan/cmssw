@@ -69,7 +69,8 @@ namespace SingleTopTChannelLepton_miniAOD {
       }
 
       if (elecExtras.existsAs<std::string>("rho")) {
-        rhoTag = elecExtras.getParameter<edm::InputTag>("rho");
+        auto rhoTag = elecExtras.getParameter<edm::InputTag>("rho");
+        rhoToken_ = iC.consumes(rhoTag);
       }
       // electronId is optional; in case it's not found the
       // InputTag will remain empty
@@ -176,7 +177,7 @@ namespace SingleTopTChannelLepton_miniAOD {
     // instantaneous luminosity
     //hists_["InstLumi_"] = ibooker.book1D("InstLumi", "Inst. Lumi.", 100, 0., 1.e3);
     // number of selected primary vertices
-    hists_["pvMult_"] = ibooker.book1D("PvMult", "N_{good pvs}", 50, 0., 50.);
+    hists_["pvMult_"] = ibooker.book1D("PvMult", "N_{good pvs}", 50, 0., 100.);
     // pt of the leading muon
     hists_["muonPt_"] = ibooker.book1D("MuonPt", "pt(#mu TightId, TightIso)", 40, 0., 200.);
     // muon multiplicity before std isolation
@@ -268,17 +269,22 @@ namespace SingleTopTChannelLepton_miniAOD {
     // pt of the 4. leading jet (corrected to L2+L3)
     //hists_["jet4Pt_"] = ibooker.book1D("Jet4Pt", "pt_{30,loose}(jet4)", 60, 0., 300.);
     // MET (tc)
-    hists_["slimmedMETsNoHF_"] = ibooker.book1D("slimmedMETsNoHF", "MET_{slimmedNoHF}", 40, 0., 200.);
     // MET (pflow)
     hists_["slimmedMETsPuppi_"] = ibooker.book1D("slimmedMETsPuppi", "MET_{slimmedPuppi}", 40, 0., 200.);
     // dz for muons (to suppress cosmis)
     hists_["muonDelZ_"] = ibooker.book1D("MuonDelZ", "d_{z}(#mu)", 50, -25., 25.);
     // dxy for muons (to suppress cosmics)
     hists_["muonDelXY_"] = ibooker.book2D("MuonDelXY", "d_{xy}(#mu)", 50, -0.1, 0.1, 50, -0.1, 0.1);
+    // dxy distribution for muons
+    hists_["muonDxy_"] = ibooker.book1D("MuonDxy", "d_{xy}(#mu)", 100, -0.05, 0.05);
+    // muon _dxy error
+    hists_["muonDxyError_"] = ibooker.book1D("MuonDxyError", "d_{xy} Error (#mu)", 100, 0., 0.05);
 
     // set axes titles for dxy for muons
     hists_["muonDelXY_"]->setAxisTitle("x [cm]", 1);
     hists_["muonDelXY_"]->setAxisTitle("y [cm]", 2);
+    hists_["muonDxy_"]->setAxisTitle("d_{xy} [cm]", 1);
+    hists_["muonDxyError_"]->setAxisTitle("d_{xy} error [cm]", 1);
 
     if (verbosity_ == VERBOSE)
       return;
@@ -316,9 +322,9 @@ namespace SingleTopTChannelLepton_miniAOD {
     //hists_["jetBDiscVtx_"] = ibooker.book1D("JetBDiscVtx",
     //    "Disc_{SSVHE}(Jet)", 35, -1., 6.);
     // multiplicity for combined secondary vertex
-    hists_["jetMultBCSVM_"] = ibooker.book1D("JetMultBCSVM", "N_{30}(CSVM)", 10, 0., 10.);
+    hists_["jetMultBPNetM_"] = ibooker.book1D("JetMultBPNetM", "N_{30}(PNetM)", 10, 0., 10.);
     // btag discriminator for combined secondary vertex
-    hists_["jetBCSV_"] = ibooker.book1D("JetDiscCSV", "BJet Disc_{CSV}(JET)", 100, -1., 2.);
+    hists_["jetBPNet_"] = ibooker.book1D("JetDiscPNet", "BJet Disc_{PNet}(JET)", 100, -1., 2.);
     // pt of the 1. leading jet (uncorrected)
     //hists_["jet1PtRaw_"] = ibooker.book1D("Jet1PtRaw", "pt_{Raw}(jet1)", 60, 0., 300.);
     // pt of the 2. leading jet (uncorrected)
@@ -411,8 +417,9 @@ namespace SingleTopTChannelLepton_miniAOD {
       return;
 
     edm::Handle<double> _rhoHandle;
-    event.getByLabel(rhoTag, _rhoHandle);
-    //if (!event.getByToken(elecs_, elecs)) return;
+    if (!rhoToken_.isUninitialized()) {
+      _rhoHandle = event.getHandle(rhoToken_);
+    }
 
     // check availability of electron id
     edm::Handle<edm::ValueMap<float>> electronId;
@@ -510,6 +517,15 @@ namespace SingleTopTChannelLepton_miniAOD {
         fill("muonDelZ_", muon->innerTrack()->vz());  // CB using inner track!
         fill("muonDelXY_", muon->innerTrack()->vx(), muon->innerTrack()->vy());
 
+        // d_xy distribution
+        if (muon->muonBestTrack().isNonnull()) {
+          double dxy = muon->dB(pat::Muon::PV2D);
+          fill("muonDxy_", dxy);
+
+          double dxyError = muon->edB(pat::Muon::PV2D);
+          fill("muonDxyError_", dxyError);
+        }
+
         // apply preselection loose muon
         if (!muonSelect_ || (*muonSelect_)(*muon)) {
           //loose muon count
@@ -572,7 +588,7 @@ namespace SingleTopTChannelLepton_miniAOD {
     pat::Jet TaggedJetCand;
     vector<double> bJetDiscVal;
 
-    unsigned int mult = 0, loosemult = 0, multBCSVM = 0;
+    unsigned int mult = 0, loosemult = 0, multBPNetM = 0;
 
     edm::Handle<edm::View<pat::Jet>> jets;
     if (!event.getByToken(jets_, jets)) {
@@ -604,25 +620,30 @@ namespace SingleTopTChannelLepton_miniAOD {
         correctedJets.push_back(monitorJet);
         ++loosemult;  // determine jet multiplicity
 
-        fill("jetBCSV_",
-             monitorJet.bDiscriminator(
-                 "pfCombinedInclusiveSecondaryVertexV2BJetTags"));  //hard coded discriminator and value right now.
-        if (monitorJet.bDiscriminator("pfCombinedInclusiveSecondaryVertexV2BJetTags") > 0.89) {
-          if (multBCSVM == 0) {
+        //ParticleNet discriminator
+
+        double discriminator =
+            monitorJet.bDiscriminator("pfParticleNetFromMiniAODAK4CHSCentralDiscriminatorsJetTags:BvsAll") > 0
+                ? monitorJet.bDiscriminator("pfParticleNetFromMiniAODAK4CHSCentralDiscriminatorsJetTags:BvsAll")
+                : -1;
+
+        fill("jetBPNet_", discriminator);  //hard coded discriminator and value right now.
+        if (discriminator > 0.1919) {
+          if (multBPNetM == 0) {
             TaggedJetCand = monitorJet;
-            bJetDiscVal.push_back(monitorJet.bDiscriminator("pfCombinedInclusiveSecondaryVertexV2BJetTags"));
-          } else if (multBCSVM == 1) {
-            bJetDiscVal.push_back(monitorJet.bDiscriminator("pfCombinedInclusiveSecondaryVertexV2BJetTags"));
+            bJetDiscVal.push_back(discriminator);
+          } else if (multBPNetM == 1) {
+            bJetDiscVal.push_back(discriminator);
             if (bJetDiscVal[1] > bJetDiscVal[0])
               TaggedJetCand = monitorJet;
           }
 
-          ++multBCSVM;
+          ++multBPNetM;
         }
 
-        // Fill a vector with Jet b-tag WP for later M3+1tag calculation: CSV
+        // Fill a vector with Jet b-tag WP for later M3+1tag calculation: PNet
         // tagger
-        JetTagValues.push_back(monitorJet.bDiscriminator("pfCombinedInclusiveSecondaryVertexV2BJetTags"));
+        JetTagValues.push_back(discriminator);
         //    }
         // fill pt (raw or L2L3) for the leading four jets
         if (loosemult == 1) {
@@ -641,7 +662,7 @@ namespace SingleTopTChannelLepton_miniAOD {
     }
     fill("jetMult_", mult);
     fill("jetLooseMult_", loosemult);
-    fill("jetMultBCSVM_", multBCSVM);
+    fill("jetMultBPNetM_", multBPNetM);
 
     /*
   ------------------------------------------------------------
@@ -665,8 +686,6 @@ namespace SingleTopTChannelLepton_miniAOD {
         if (idx == 0)
           fill("slimmedMETs_", met->begin()->et());
         if (idx == 1)
-          fill("slimmedMETsNoHF_", met->begin()->et());
-        if (idx == 2)
           fill("slimmedMETsPuppi_", met->begin()->et());
       }
     }
@@ -689,12 +708,12 @@ namespace SingleTopTChannelLepton_miniAOD {
       fill("massTop_", topMass);
     }
 
-    // Fill M3 with Btag (CSV Tight) requirement
+    // Fill M3 with Btag (PNet Tight) requirement
 
     // if (!includeBTag_) return;
     //if (correctedJets.size() != JetTagValues.size()) return;
     //double btopMass =
-    //    eventKinematics.massBTopQuark(correctedJets, JetTagValues, 0.89); //hard coded CSVv2 value
+    //    eventKinematics.massBTopQuark(correctedJets, JetTagValues, 0.2435); //hard coded PNet value
 
     //if (btopMass >= 0) fill("massBTop_", btopMass);
 
@@ -723,14 +742,14 @@ namespace SingleTopTChannelLepton_miniAOD {
       }
     }
 
-    if (multBCSVM != 0 && mTight == 1) {
+    if (multBPNetM != 0 && mTight == 1) {
       double mtW = eventKinematics.tmassWBoson(&mu, mET, TaggedJetCand);
       fill("MTWm_", mtW);
       double MTT = eventKinematics.tmassTopQuark(&mu, mET, TaggedJetCand);
       fill("mMTT_", MTT);
     }
 
-    if (multBCSVM != 0 && eMultIso == 1) {
+    if (multBPNetM != 0 && eMultIso == 1) {
       double mtW = eventKinematics.tmassWBoson(&e, mET, TaggedJetCand);
       fill("MTWe_", mtW);
       double MTT = eventKinematics.tmassTopQuark(&e, mET, TaggedJetCand);

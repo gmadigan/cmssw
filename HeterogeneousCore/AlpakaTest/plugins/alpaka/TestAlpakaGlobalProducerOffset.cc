@@ -22,7 +22,8 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
   class TestAlpakaGlobalProducerOffset : public global::EDProducer<> {
   public:
     TestAlpakaGlobalProducerOffset(edm::ParameterSet const& config)
-        : esToken_(esConsumes()),
+        : EDProducer<>(config),
+          esToken_(esConsumes()),
           deviceToken_{produces()},
           x_(config.getParameter<edm::ParameterSet>("xvalue").getParameter<double>(
               EDM_STRINGIZE(ALPAKA_ACCELERATOR_NAMESPACE))) {}
@@ -47,6 +48,7 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
       edm::ParameterSetDescription psetX;
       psetX.add<double>("alpaka_serial_sync", 0.);
       psetX.add<double>("alpaka_cuda_async", 0.);
+      psetX.add<double>("alpaka_rocm_async", 0.);
       desc.add("xvalue", psetX);
 
       descriptions.addWithDefaultLabel(desc);

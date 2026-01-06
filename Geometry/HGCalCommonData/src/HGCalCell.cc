@@ -1,6 +1,8 @@
 #include "FWCore/MessageLogger/interface/MessageLogger.h"
 #include "Geometry/HGCalCommonData/interface/HGCalCell.h"
+#include "Geometry/HGCalCommonData/interface/HGCalTypes.h"
 #include <vector>
+#include <iostream>
 
 //#define EDM_ML_DEBUG
 
@@ -235,15 +237,15 @@ std::pair<int, int> HGCalCell::cellUV2Cell(int32_t u, int32_t v, int32_t placeme
 }
 
 int HGCalCell::cellPlacementIndex(int32_t iz, int32_t frontBack, int32_t orient) {
-  int32_t indx = ((iz * frontBack) > 0) ? orient : (orient + HGCalCell::cellPlacementExtra);
+  int32_t indx = (frontBack > 0) ? orient : (orient + HGCalCell::cellPlacementExtra);
   return indx;
 }
 
 std::pair<int32_t, int32_t> HGCalCell::cellOrient(int32_t placementIndex) {
   int32_t orient = (placementIndex >= HGCalCell::cellPlacementExtra) ? (placementIndex - HGCalCell::cellPlacementExtra)
                                                                      : placementIndex;
-  int32_t frontBackZside = (placementIndex >= HGCalCell::cellPlacementExtra) ? 1 : -1;
-  return std::make_pair(orient, frontBackZside);
+  int32_t frontBack = (placementIndex >= HGCalCell::cellPlacementExtra) ? 1 : -1;
+  return std::make_pair(orient, frontBack);
 }
 
 std::pair<int32_t, int32_t> HGCalCell::cellType(int32_t u, int32_t v, int32_t ncell, int32_t placementIndex) {
@@ -348,21 +350,63 @@ std::pair<int32_t, int32_t> HGCalCell::cellType(int32_t u, int32_t v, int32_t nc
     } else if (u == 0) {
       cellx = 7;
       cellt = HGCalCell::truncatedCell;
+      if (v == 1) {
+        cellx = 1;
+        cellt = HGCalCell::truncatedMBCell;
+      } else if (v == ncell - 2) {
+        cellx = 2;
+        cellt = HGCalCell::truncatedMBCell;
+      }
     } else if ((v - u) == (ncell - 1)) {
-      cellx = 10;
-      cellt = HGCalCell::extendedCell;
-    } else if (v == (2 * ncell - 1)) {
       cellx = 8;
-      cellt = HGCalCell::truncatedCell;
-    } else if (u == (2 * ncell - 1)) {
-      cellx = 11;
       cellt = HGCalCell::extendedCell;
-    } else if ((u - v) == ncell) {
+      if (v == ncell) {
+        cellx = 2;
+        cellt = HGCalCell::extendedMBCell;
+      } else if (v == 2 * ncell - 2) {
+        cellx = 3;
+        cellt = HGCalCell::extendedMBCell;
+      }
+    } else if (v == (2 * ncell - 1)) {
       cellx = 9;
       cellt = HGCalCell::truncatedCell;
+      if (u == ncell + 1) {
+        cellx = 3;
+        cellt = HGCalCell::truncatedMBCell;
+      } else if (u == 2 * ncell - 2) {
+        cellx = 4;
+        cellt = HGCalCell::truncatedMBCell;
+      }
+    } else if (u == (2 * ncell - 1)) {
+      cellx = 10;
+      cellt = HGCalCell::extendedCell;
+      if (v == 2 * ncell - 2) {
+        cellx = 4;
+        cellt = HGCalCell::extendedMBCell;
+      } else if (v == ncell + 1) {
+        cellx = 5;
+        cellt = HGCalCell::extendedMBCell;
+      }
+    } else if ((u - v) == ncell) {
+      cellx = 11;
+      cellt = HGCalCell::truncatedCell;
+      if (u == 2 * ncell - 2) {
+        cellx = 5;
+        cellt = HGCalCell::truncatedMBCell;
+      } else if (u == ncell + 1) {
+        cellx = 6;
+        cellt = HGCalCell::truncatedMBCell;
+      }
     } else if (v == 0) {
       cellx = 12;
       cellt = HGCalCell::extendedCell;
+      if (u == ncell - 1) {
+        cellx = 6;
+        cellt = HGCalCell::extendedMBCell;
+      } else if (u == 1) {
+        cellx = 1;
+        cellt = HGCalCell::extendedMBCell;
+      }
     }
     switch (placementIndex) {
       case (HGCalCell::cellPlacementIndex6):
@@ -482,23 +526,65 @@ std::pair<int32_t, int32_t> HGCalCell::cellType(int32_t u, int32_t v, int32_t nc
       cellx = 6;
       cellt = HGCalCell::cornerCell;
     } else if (v == 0) {
-      cellx = 10;
-      cellt = HGCalCell::extendedCell;
-    } else if ((u - v) == ncell) {
       cellx = 7;
-      cellt = HGCalCell::truncatedCell;
-    } else if (u == (2 * ncell - 1)) {
-      cellx = 11;
       cellt = HGCalCell::extendedCell;
-    } else if (v == (2 * ncell - 1)) {
+      if (u == 1) {
+        cellx = 1;
+        cellt = HGCalCell::extendedMBCell;
+      } else if (u == ncell - 1) {
+        cellx = 2;
+        cellt = HGCalCell::extendedMBCell;
+      }
+    } else if ((u - v) == ncell) {
       cellx = 8;
       cellt = HGCalCell::truncatedCell;
-    } else if ((v - u) == (ncell - 1)) {
-      cellx = 12;
-      cellt = HGCalCell::extendedCell;
-    } else if (u == 0) {
+      if (u == 2 * ncell - 2) {
+        cellx = 3;
+        cellt = HGCalCell::truncatedMBCell;
+      } else if (u == ncell + 1) {
+        cellx = 2;
+        cellt = HGCalCell::truncatedMBCell;
+      }
+    } else if (u == (2 * ncell - 1)) {
       cellx = 9;
+      cellt = HGCalCell::extendedCell;
+      if (v == 2 * ncell - 2) {
+        cellx = 4;
+        cellt = HGCalCell::extendedMBCell;
+      } else if (v == ncell + 1) {
+        cellx = 3;
+        cellt = HGCalCell::extendedMBCell;
+      }
+    } else if (v == (2 * ncell - 1)) {
+      cellx = 10;
       cellt = HGCalCell::truncatedCell;
+      if (u == ncell + 1) {
+        cellx = 5;
+        cellt = HGCalCell::truncatedMBCell;
+      } else if (u == 2 * ncell - 2) {
+        cellx = 4;
+        cellt = HGCalCell::truncatedMBCell;
+      }
+    } else if ((v - u) == (ncell - 1)) {
+      cellx = 11;
+      cellt = HGCalCell::extendedCell;
+      if (v == ncell) {
+        cellx = 6;
+        cellt = HGCalCell::extendedMBCell;
+      } else if (v == 2 * ncell - 2) {
+        cellx = 5;
+        cellt = HGCalCell::extendedMBCell;
+      }
+    } else if (u == 0) {
+      cellx = 12;
+      cellt = HGCalCell::truncatedCell;
+      if (v == 1) {
+        cellx = 1;
+        cellt = HGCalCell::truncatedMBCell;
+      } else if (v == ncell - 2) {
+        cellx = 6;
+        cellt = HGCalCell::truncatedMBCell;
+      }
     }
     switch (placementIndex) {
       case (HGCalCell::cellPlacementIndex0):
@@ -522,4 +608,239 @@ std::pair<int32_t, int32_t> HGCalCell::cellType(int32_t u, int32_t v, int32_t nc
     }
   }
   return std::make_pair(cell, cellt);
+}
+
+std::pair<int32_t, int32_t> HGCalCell::cellType(
+    int32_t u, int32_t v, int32_t ncell, int32_t placementIndex, int32_t partialType) {
+  std::pair<int, int> cell = HGCalCell::cellType(u, v, ncell, placementIndex);
+  int cellx = cell.first;
+  int cellt = cell.second;
+  if ((partialType >= HGCalTypes::WaferPartLDOffset) &&
+      (partialType < (HGCalTypes::WaferPartLDOffset + HGCalTypes::WaferPartLDCount))) {
+    if ((u == 7 && v == 14) || (u == 7 && v == 0)) {
+      cellt = HGCalCell::LDPartial0714Cell;
+      if (u == 7 && v == 0) {
+        cellx = HGCalCell::leftCell;
+      } else {
+        cellx = HGCalCell::rightCell;
+      }
+    } else if ((u == 8 && v == 15) || (u == 8 && v == 0)) {
+      cellt = HGCalCell::LDPartial0815Cell;
+      if (u == 8 && v == 0) {
+        cellx = HGCalCell::leftCell;
+      } else {
+        cellx = HGCalCell::rightCell;
+      }
+    } else if (u == 2 && v == 9) {
+      cellt = HGCalCell::LDPartial0209Cell;
+    } else if (u == 0 && v == 7) {
+      cellt = HGCalCell::LDPartial0007Cell;
+    } else if (u == 14 && v == 15) {
+      cellt = HGCalCell::LDPartial1415Cell;
+    } else if (u == 15 && v == 15) {
+      cellt = HGCalCell::LDPartial1515Cell;
+    } else if (u == 1 && v == 8) {
+      cellt = HGCalCell::halfCell;
+      cellx = HGCalCell::leftCell;
+    } else if (u == 15 && v == 11) {
+      if (partialType == HGCalTypes::WaferLDLeft) {
+        cellt = HGCalCell::extHalfExtCell;
+        cellx = HGCalCell::leftCell;
+      } else if (partialType == HGCalTypes::WaferLDRight) {
+        cellt = HGCalCell::extHalfExtCell;
+        cellx = HGCalCell::rightCell;
+      } else {
+        cellt = HGCalCell::extExtCellCenCut;
+      }
+    } else if ((u == 0) && (v == 3 || v == 4)) {
+      if (v == 3) {
+        cellt = HGCalCell::extTrunCellEdgeCut;
+        cellx = HGCalCell::leftCell;
+      } else if (v == 4) {
+        cellt = HGCalCell::extTrunCellEdgeCut;
+        cellx = HGCalCell::rightCell;
+      }
+    } else if (u == 7) {
+      if (v == 7) {
+        if (partialType == HGCalTypes::WaferLDLeft) {
+          cellt = HGCalCell::intHalfExtCell;
+          cellx = HGCalCell::leftCell;
+        } else if (partialType == HGCalTypes::WaferLDRight) {
+          cellt = HGCalCell::intHalfExtCell;
+          cellx = HGCalCell::rightCell;
+        } else {
+          cellt = HGCalCell::intExtCellCenCut;
+        }
+      } else if (v == 11) {
+        if (partialType == HGCalTypes::WaferLDFive) {
+          cellt = HGCalCell::intHalfExtCell;
+          cellx = HGCalCell::leftCell;
+        } else if (partialType == HGCalTypes::WaferLDThree) {
+          cellt = HGCalCell::intHalfExtCell;
+          cellx = HGCalCell::rightCell;
+        } else {
+          cellt = HGCalCell::intExtCellCenCut;
+        }
+      } else {
+        cellt = HGCalCell::intExtCell;
+      }
+    } else if (u == 8) {
+      if (v == 7 || v == 11) {
+        cellt = HGCalCell::intTrunCellEdgeCut;
+        cellx = HGCalCell::leftCell;
+      } else if (v == 8 || v == 12) {
+        cellt = HGCalCell::intTrunCellEdgeCut;
+        cellx = HGCalCell::rightCell;
+      } else {
+        cellt = HGCalCell::intTrunCell;
+      }
+    } else if (2 * v - u == 7) {
+      if (partialType == HGCalTypes::WaferLDLeft) {
+        cellt = HGCalCell::halfCell;
+        cellx = HGCalCell::leftCell;
+      } else if (partialType == HGCalTypes::WaferLDRight) {
+        cellt = HGCalCell::halfCell;
+        cellx = HGCalCell::rightCell;
+      } else {
+        cellt = HGCalCell::fullCellCenCut;
+        cellx = HGCalCell::centralCell;
+      }
+    } else if (2 * v - u == 15) {
+      if (partialType == HGCalTypes::WaferLDFive) {
+        cellt = HGCalCell::halfCell;
+        cellx = HGCalCell::leftCell;
+      } else if (partialType == HGCalTypes::WaferLDThree) {
+        cellt = HGCalCell::halfCell;
+        cellx = HGCalCell::rightCell;
+      } else {
+        cellt = HGCalCell::fullCellCenCut;
+        cellx = HGCalCell::centralCell;
+      }
+    } else if (2 * v - u == 6) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::leftCell;
+    } else if (2 * v - u == 8) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::rightCell;
+    } else if (2 * v - u == 14) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::leftCell;
+    } else if (2 * v - u == 16) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::rightCell;
+    }
+  } else if ((partialType >= HGCalTypes::WaferPartHDOffset) &&
+             (partialType < (HGCalTypes::WaferPartHDOffset + HGCalTypes::WaferPartHDCount))) {
+    if ((u == 9 && v == 20) || (u == 9 && v == 0)) {
+      cellt = HGCalCell::HDPartial0920Cell;
+      if (u == 9 && v == 0) {
+        cellx = HGCalCell::leftCell;
+      } else {
+        cellx = HGCalCell::rightCell;
+      }
+    } else if ((u == 10 && v == 21) || (u == 10 && v == 0)) {
+      cellt = HGCalCell::HDPartial1021Cell;
+      if (u == 10 && v == 0) {
+        cellx = HGCalCell::leftCell;
+      } else {
+        cellx = HGCalCell::rightCell;
+      }
+    } else if (u == 0 && v == 2) {
+      if (partialType == HGCalTypes::WaferHDLeft) {
+        cellt = HGCalCell::extHalfTrunCell;
+        cellx = HGCalCell::leftCell;
+      } else {
+        cellt = HGCalCell::extTrunCellCenCut;
+      }
+    } else if (u == 0 && v == 9) {
+      if (partialType == HGCalTypes::WaferHDFive) {
+        cellt = HGCalCell::extHalfTrunCell;
+        cellx = HGCalCell::leftCell;
+      } else if (partialType == HGCalTypes::WaferHDRight) {
+        cellt = HGCalCell::extHalfExtCell;
+        cellx = HGCalCell::rightCell;
+      } else {
+        cellt = HGCalCell::extExtCellCenCut;
+      }
+    } else if ((u == 23) && (v == 13 || v == 14)) {
+      if (v == 13) {
+        cellt = HGCalCell::extExtCellEdgeCut;
+        cellx = HGCalCell::leftCell;
+      } else if (v == 14) {
+        cellt = HGCalCell::extExtCellEdgeCut;
+        cellx = HGCalCell::rightCell;
+      }
+    } else if ((u == 23) && (v == 20 || v == 21)) {
+      if (v == 20) {
+        cellt = HGCalCell::extExtCellEdgeCut;
+        cellx = HGCalCell::leftCell;
+      } else if (v == 21) {
+        cellt = HGCalCell::extExtCellEdgeCut;
+        cellx = HGCalCell::rightCell;
+      }
+    } else if (u == 9) {
+      if (v == 6 || v == 13) {
+        cellt = HGCalCell::intTrunCellEdgeCut;
+        cellx = HGCalCell::leftCell;
+      } else if (v == 7 || v == 14) {
+        cellt = HGCalCell::intTrunCellEdgeCut;
+        cellx = HGCalCell::rightCell;
+      } else {
+        cellt = HGCalCell::intTrunCell;
+      }
+    } else if (u == 10) {
+      if (v == 7) {
+        if (partialType == HGCalTypes::WaferHDLeft) {
+          cellt = HGCalCell::intHalfExtCell;
+          cellx = HGCalCell::leftCell;
+        } else {
+          cellt = HGCalCell::intExtCellCenCut;
+        }
+      } else if (v == 14) {
+        if (partialType == HGCalTypes::WaferHDFive) {
+          cellt = HGCalCell::intHalfExtCell;
+          cellx = HGCalCell::leftCell;
+        } else if (partialType == HGCalTypes::WaferHDRight) {
+          cellt = HGCalCell::intHalfExtCell;
+          cellx = HGCalCell::rightCell;
+        } else {
+          cellt = HGCalCell::intExtCellCenCut;
+        }
+      } else {
+        cellt = HGCalCell::intExtCell;
+      }
+    } else if (2 * v - u == 4) {
+      if (partialType == HGCalTypes::WaferHDLeft) {
+        cellt = HGCalCell::halfCell;
+        cellx = HGCalCell::leftCell;
+      } else {
+        cellt = HGCalCell::fullCellCenCut;
+        cellx = HGCalCell::centralCell;
+      }
+    } else if (2 * v - u == 18) {
+      if (partialType == HGCalTypes::WaferHDFive) {
+        cellt = HGCalCell::halfCell;
+        cellx = HGCalCell::leftCell;
+      } else if (partialType == HGCalTypes::WaferHDRight) {
+        cellt = HGCalCell::halfCell;
+        cellx = HGCalCell::rightCell;
+      } else {
+        cellt = HGCalCell::fullCellCenCut;
+        cellx = HGCalCell::centralCell;
+      }
+    } else if (2 * v - u == 3) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::leftCell;
+    } else if (2 * v - u == 5) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::rightCell;
+    } else if (2 * v - u == 17) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::leftCell;
+    } else if (2 * v - u == 19) {
+      cellt = HGCalCell::fullCellEdgeCut;
+      cellx = HGCalCell::rightCell;
+    }
+  }
+  return std::make_pair(cellx, cellt);
 }

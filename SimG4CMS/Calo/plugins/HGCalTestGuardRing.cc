@@ -18,7 +18,6 @@
 #include "SimDataFormats/CaloHit/interface/PCaloHit.h"
 #include "SimDataFormats/CaloHit/interface/PCaloHitContainer.h"
 #include "SimG4CMS/Calo/interface/CaloSimUtils.h"
-#include "SimG4CMS/Calo/interface/HGCGuardRing.h"
 
 #include "Geometry/CaloTopology/interface/HGCalTopology.h"
 #include "Geometry/HGCalGeometry/interface/HGCalGeometry.h"
@@ -26,6 +25,7 @@
 #include "Geometry/HGCalCommonData/interface/HGCalDDDConstants.h"
 #include "Geometry/HGCalCommonData/interface/HGCalParameters.h"
 #include "Geometry/HGCalCommonData/interface/HGCalTypes.h"
+#include "Geometry/HGCalCommonData/interface/HGCGuardRing.h"
 #include "Geometry/HGCalCommonData/interface/HGCalWaferMask.h"
 #include "Geometry/Records/interface/IdealGeometryRecord.h"
 
@@ -62,10 +62,7 @@ HGCalTestGuardRing::HGCalTestGuardRing(const edm::ParameterSet& ps)
                                << " for wafers read from file " << waferFile_;
   if (!waferFile_.empty()) {
     std::string thick[4] = {"h120", "l200", "l300", "h200"};
-    int addType[4] = {HGCalTypes::WaferFineThin,
-                      HGCalTypes::WaferCoarseThin,
-                      HGCalTypes::WaferCoarseThick,
-                      HGCalTypes::WaferFineThick};
+    int addType[4] = {HGCalTypes::WaferHD120, HGCalTypes::WaferLD200, HGCalTypes::WaferLD300, HGCalTypes::WaferHD200};
     const int partTypeH[6] = {HGCalTypes::WaferFull,
                               HGCalTypes::WaferHalf2,
                               HGCalTypes::WaferChopTwoM,
@@ -80,7 +77,7 @@ HGCalTestGuardRing::HGCalTestGuardRing(const edm::ParameterSet& ps)
                               HGCalTypes::WaferFive,
                               HGCalTypes::WaferThree};
     edm::FileInPath filetmp("SimG4CMS/Calo/data/" + waferFile_);
-    std::string fileName = filetmp.fullPath();
+    const std::string& fileName = filetmp.fullPath();
     std::ifstream fInput(fileName.c_str());
     if (!fInput.good()) {
       edm::LogVerbatim("HGCalSim") << "Cannot open file " << fileName;
@@ -98,7 +95,7 @@ HGCalTestGuardRing::HGCalTestGuardRing(const edm::ParameterSet& ps)
           int orient = std::atoi(items[5].c_str());
           int part = std::atoi(items[1].c_str());
           if (part >= 0) {
-            if (type == HGCalTypes::WaferFineThin)
+            if ((type == HGCalTypes::WaferHD120) || (type == HGCalTypes::WaferHD200))
               part = partTypeH[part];
             else
               part = partTypeL[part];
@@ -131,8 +128,10 @@ void HGCalTestGuardRing::analyze(const edm::Event& e, const edm::EventSetup& iS)
   const HGCalDDDConstants& hgc = geom->topology().dddConstants();
   double waferSize = hgc.waferSize(false);
   HGCalCell wafer(waferSize, hgc.getUVMax(0), hgc.getUVMax(1));
+  const bool v17OrLess = hgc.v17OrLess();
+
   // get the hit collection
-  edm::LogVerbatim("HGCalSim") << "HGCalTestGuardRing: Wafer Szie " << waferSize;
+  edm::LogVerbatim("HGCalSim") << "HGCalTestGuardRing: Wafer Szie " << waferSize << " v17OrLess " << v17OrLess;
 
   // Loop over all IDs
   int all(0), allSi(0), good(0);
@@ -157,7 +156,7 @@ void HGCalTestGuardRing::analyze(const edm::Event& e, const edm::EventSetup& iS)
                 int placeIndex = wafer.cellPlacementIndex(1, HGCalTypes::waferFrontBack(0), orient);
                 std::pair<double, double> xy = wafer.cellUV2XY1(u, v, placeIndex, type);
                 std::vector<std::pair<double, double> > wxy1 =
-                    HGCalWaferMask::waferXY(partial, orient, -1, waferSize, 0.0, 0.0, 0.0);
+                    HGCalWaferMask::waferXY(partial, orient, -1, waferSize, 0.0, 0.0, 0.0, v17OrLess);
                 bool check1 = HGCGuardRing::insidePolygon(xy.first, xy.second, wxy1);
                 std::ostringstream st1;
                 for (unsigned int k1 = 0; k1 < wxy1.size(); ++k1)
@@ -168,7 +167,7 @@ void HGCalTestGuardRing::analyze(const edm::Event& e, const edm::EventSetup& iS)
                     << check1 << " for (" << xy.first << ", " << xy.second << ")";
 
                 std::vector<std::pair<double, double> > wxy2 =
-                    HGCalWaferMask::waferXY(partial, orient, -1, waferSize, guardRingOffset_, 0.0, 0.0);
+                    HGCalWaferMask::waferXY(partial, orient, -1, waferSize, guardRingOffset_, 0.0, 0.0, v17OrLess);
                 bool check2 = HGCGuardRing::insidePolygon(xy.first, xy.second, wxy2);
                 std::ostringstream st2;
                 for (unsigned int k1 = 0; k1 < wxy2.size(); ++k1)

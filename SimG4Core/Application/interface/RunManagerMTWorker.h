@@ -2,14 +2,16 @@
 #define SimG4Core_Application_RunManagerMTWorker_H
 
 #include "FWCore/Utilities/interface/EDGetToken.h"
+
 #include "DataFormats/Provenance/interface/RunID.h"
+#include "SimDataFormats/Forward/interface/LHCTransportLinkContainer.h"
 
 #include "SimG4Core/Generators/interface/Generator.h"
-#include "SimDataFormats/Forward/interface/LHCTransportLinkContainer.h"
+#include "SimG4Core/Generators/interface/Generator3.h"
+#include "SimG4Core/Notification/interface/TmpSimEvent.h"
 
 #include "MagneticField/Engine/interface/MagneticField.h"
 #include "MagneticField/Records/interface/IdealMagneticFieldRecord.h"
-#include "SimG4Core/Notification/interface/TmpSimEvent.h"
 
 #include <memory>
 #include <unordered_map>
@@ -21,6 +23,7 @@ namespace edm {
   class EventSetup;
   class ConsumesCollector;
   class HepMCProduct;
+  class HepMC3Product;
 }  // namespace edm
 
 class Generator;
@@ -33,7 +36,9 @@ class CustomUIsession;
 
 class RunAction;
 class EventAction;
+class Phase2EventAction;
 class TrackingAction;
+class Phase2TrackingAction;
 class SteppingAction;
 class Phase2SteppingAction;
 class CMSSteppingVerbose;
@@ -62,7 +67,9 @@ public:
 
   void Connect(RunAction*);
   void Connect(EventAction*);
+  void Connect(Phase2EventAction*);
   void Connect(TrackingAction*);
+  void Connect(Phase2TrackingAction*);
   void Connect(SteppingAction*);
   void Connect(Phase2SteppingAction*);
 
@@ -88,7 +95,9 @@ private:
   void DumpMagneticField(const G4Field*, const std::string&) const;
 
   Generator m_generator;
+  Generator3 m_generator3;
   edm::EDGetTokenT<edm::HepMCProduct> m_InToken;
+  edm::EDGetTokenT<edm::HepMC3Product> m_InToken3;
   edm::EDGetTokenT<edm::HepMCProduct> m_LHCToken;
   edm::EDGetTokenT<edm::LHCTransportLinkContainer> m_theLHCTlinkToken;
   edm::ESGetToken<MagneticField, IdealMagneticFieldRecord> m_MagField;
@@ -100,6 +109,7 @@ private:
   bool m_hasWatchers{false};
   bool m_LHCTransport{false};
   bool m_dumpMF{false};
+  bool m_dumpGDML{false};
   bool m_endOfRun{false};
   bool m_isPhase2{false};
 
@@ -111,7 +121,7 @@ private:
   edm::ParameterSet m_pStackingAction;
   edm::ParameterSet m_pTrackingAction;
   edm::ParameterSet m_pSteppingAction;
-  edm::ParameterSet m_pCustomUIsession;
+  std::vector<std::string> m_G4Commands;
   std::vector<std::string> m_G4CommandsEndRun;
   edm::ParameterSet m_p;
 

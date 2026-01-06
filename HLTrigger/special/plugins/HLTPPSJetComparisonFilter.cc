@@ -9,54 +9,57 @@ Matching can be done on the xi and/or mass+rapidity variables, using the do_xi a
 */
 
 // include files
-#include "FWCore/ParameterSet/interface/ConfigurationDescriptions.h"
-#include "FWCore/ParameterSet/interface/ParameterSet.h"
-#include "FWCore/Framework/interface/Event.h"
-#include "FWCore/Framework/interface/EventSetup.h"
-#include "FWCore/Framework/interface/global/EDFilter.h"
-
+#include "CondTools/RunInfo/interface/LHCInfoCombined.h"
 #include "DataFormats/CTPPSDetId/interface/CTPPSDetId.h"
 #include "DataFormats/CTPPSReco/interface/CTPPSLocalTrackLite.h"
 #include "DataFormats/JetReco/interface/PFJetCollection.h"
 #include "DataFormats/ProtonReco/interface/ForwardProton.h"
-
-#include "CondFormats/RunInfo/interface/LHCInfo.h"
-#include "CondFormats/DataRecord/interface/LHCInfoRcd.h"
-
+#include "FWCore/Framework/interface/Event.h"
+#include "FWCore/Framework/interface/EventSetup.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
+#include "FWCore/Framework/interface/global/EDFilter.h"
+#include "FWCore/ParameterSet/interface/ConfigurationDescriptions.h"
+#include "FWCore/ParameterSet/interface/ParameterSet.h"
+#include "FWCore/Utilities/interface/isFinite.h"
 
 // class declaration
 //
-class HLTPPSJetComparisonFilter : public edm::global::EDFilter<> {
+class HLTPPSJetComparisonFilter : public edm::global::EDFilter<edm::LuminosityBlockCache<float>> {
 public:
   explicit HLTPPSJetComparisonFilter(const edm::ParameterSet &);
-  ~HLTPPSJetComparisonFilter() override;
+  ~HLTPPSJetComparisonFilter() override = default;
 
   static void fillDescriptions(edm::ConfigurationDescriptions &);
+
+  std::shared_ptr<float> globalBeginLuminosityBlock(const edm::LuminosityBlock &,
+                                                    const edm::EventSetup &) const override;
+
+  void globalEndLuminosityBlock(const edm::LuminosityBlock &, const edm::EventSetup &) const override;
+
   bool filter(edm::StreamID, edm::Event &, const edm::EventSetup &) const override;
 
 private:
   // ----------member data ---------------------------
-  edm::ESGetToken<LHCInfo, LHCInfoRcd> const lhcInfoRcdToken_;
+  const edm::ESGetToken<LHCInfo, LHCInfoRcd> lhcInfoToken_;
+  const edm::ESGetToken<LHCInfoPerLS, LHCInfoPerLSRcd> lhcInfoPerLSToken_;
+  const edm::ESGetToken<LHCInfoPerFill, LHCInfoPerFillRcd> lhcInfoPerFillToken_;
 
-  edm::ParameterSet param_;
+  const bool useNewLHCInfo_;
 
-  edm::InputTag jetInputTag_;  // Input tag identifying the jet track
-  edm::EDGetTokenT<reco::PFJetCollection> jet_token_;
+  const edm::InputTag jetInputTag_;  // Input tag identifying the jet track
+  const edm::EDGetTokenT<reco::PFJetCollection> jet_token_;
 
-  edm::InputTag forwardProtonInputTag_;  // Input tag identifying the forward proton collection
-  edm::EDGetTokenT<std::vector<reco::ForwardProton>> recoProtonSingleRPToken_;
+  const edm::InputTag forwardProtonInputTag_;  // Input tag identifying the forward proton collection
+  const edm::EDGetTokenT<std::vector<reco::ForwardProton>> recoProtonSingleRPToken_;
 
-  std::string lhcInfoLabel_;
+  const double maxDiffxi_;
+  const double maxDiffm_;
+  const double maxDiffy_;
 
-  double maxDiffxi_;
-  double maxDiffm_;
-  double maxDiffy_;
+  const unsigned int n_jets_;
 
-  unsigned int n_jets_;
-
-  bool do_xi_;
-  bool do_my_;
+  const bool do_xi_;
+  const bool do_my_;
 };
 
 // fill descriptions
@@ -69,7 +72,10 @@ void HLTPPSJetComparisonFilter::fillDescriptions(edm::ConfigurationDescriptions 
   desc.add<edm::InputTag>("forwardProtonInputTag", edm::InputTag("ctppsProtons", "singleRP"))
       ->setComment("input tag of the forward proton collection");
 
-  desc.add<std::string>("lhcInfoLabel", std::string(""))->setComment("label used for LHCInfo");
+  desc.add<std::string>("lhcInfoLabel", "")->setComment("label used for LHCInfo");
+  desc.add<std::string>("lhcInfoPerLSLabel", "")->setComment("label of the LHCInfoPerLS record");
+  desc.add<std::string>("lhcInfoPerFillLabel", "")->setComment("label of the LHCInfoPerFill record");
+  desc.add<bool>("useNewLHCInfo", true)->setComment("flag whether to use new LHCInfoPer* records or old LHCInfo");
 
   desc.add<double>("maxDiffxi", 1.)
       ->setComment("maximum relative deviation of RP xi from dijet xi. Used with do_xi option");
@@ -87,19 +93,38 @@ void HLTPPSJetComparisonFilter::fillDescriptions(edm::ConfigurationDescriptions 
   return;
 }
 
-// destructor and constructor
-//
-HLTPPSJetComparisonFilter::~HLTPPSJetComparisonFilter() = default;
+std::shared_ptr<float> HLTPPSJetComparisonFilter::globalBeginLuminosityBlock(const edm::LuminosityBlock &,
+                                                                             const edm::EventSetup &iSetup) const {
+  auto cache = std::make_shared<float>();
+
+  LHCInfoCombined lhcInfoCombined(iSetup, lhcInfoPerLSToken_, lhcInfoPerFillToken_, lhcInfoToken_, useNewLHCInfo_);
+  float sqs = 2. * lhcInfoCombined.energy;
+
+  if (sqs == 0.f || !edm::isFinite(sqs)) {
+    edm::LogError("HLTPPSJetComparisonFilter")
+        << "LHC energy is zero (sqrt(s) = 0). All events in this IOV will be rejected.";
+  }
+
+  *cache = sqs;
+  return cache;
+}
+
+void HLTPPSJetComparisonFilter::globalEndLuminosityBlock(const edm::LuminosityBlock &, const edm::EventSetup &) const {}
 
 HLTPPSJetComparisonFilter::HLTPPSJetComparisonFilter(const edm::ParameterSet &iConfig)
-    : lhcInfoRcdToken_(esConsumes()),
+    : lhcInfoToken_(esConsumes<LHCInfo, LHCInfoRcd, edm::Transition::BeginLuminosityBlock>(
+          edm::ESInputTag("", iConfig.getParameter<std::string>("lhcInfoLabel")))),
+      lhcInfoPerLSToken_(esConsumes<LHCInfoPerLS, LHCInfoPerLSRcd, edm::Transition::BeginLuminosityBlock>(
+          edm::ESInputTag("", iConfig.getParameter<std::string>("lhcInfoPerLSLabel")))),
+      lhcInfoPerFillToken_(esConsumes<LHCInfoPerFill, LHCInfoPerFillRcd, edm::Transition::BeginLuminosityBlock>(
+          edm::ESInputTag("", iConfig.getParameter<std::string>("lhcInfoPerFillLabel")))),
+      useNewLHCInfo_(iConfig.getParameter<bool>("useNewLHCInfo")),
+
       jetInputTag_(iConfig.getParameter<edm::InputTag>("jetInputTag")),
       jet_token_(consumes<reco::PFJetCollection>(jetInputTag_)),
 
       forwardProtonInputTag_(iConfig.getParameter<edm::InputTag>("forwardProtonInputTag")),
       recoProtonSingleRPToken_(consumes<std::vector<reco::ForwardProton>>(forwardProtonInputTag_)),
-
-      lhcInfoLabel_(iConfig.getParameter<std::string>("lhcInfoLabel")),
 
       maxDiffxi_(iConfig.getParameter<double>("maxDiffxi")),
       maxDiffm_(iConfig.getParameter<double>("maxDiffm")),
@@ -113,8 +138,12 @@ HLTPPSJetComparisonFilter::HLTPPSJetComparisonFilter(const edm::ParameterSet &iC
 // member functions
 //
 bool HLTPPSJetComparisonFilter::filter(edm::StreamID, edm::Event &iEvent, const edm::EventSetup &iSetup) const {
-  auto const &hLHCInfo = iSetup.getHandle(lhcInfoRcdToken_);
-  float sqs = 2. * hLHCInfo->energy();  // get sqrt(s)
+  // get the cached value of the LHC energy from the cache
+  const float sqs = *luminosityBlockCache(iEvent.getLuminosityBlock().index());
+
+  // early return in case of not physical energy
+  if (sqs == 0.f || !edm::isFinite(sqs))
+    return false;
 
   edm::Handle<reco::PFJetCollection> jets;
   iEvent.getByToken(jet_token_, jets);  // get jet collection

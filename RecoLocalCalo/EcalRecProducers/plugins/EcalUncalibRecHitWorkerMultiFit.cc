@@ -38,6 +38,7 @@
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
 #include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 #include "FWCore/Utilities/interface/ESGetToken.h"
+#include "FWCore/Utilities/interface/ESInputTag.h"
 #include "RecoLocalCalo/EcalRecAlgos/interface/EcalUncalibRecHitMultiFitAlgo.h"
 #include "RecoLocalCalo/EcalRecAlgos/interface/EcalUncalibRecHitRatioMethodAlgo.h"
 #include "RecoLocalCalo/EcalRecAlgos/interface/EcalUncalibRecHitRecChi2Algo.h"
@@ -49,7 +50,7 @@
 class EcalUncalibRecHitWorkerMultiFit final : public EcalUncalibRecHitWorkerBaseClass {
 public:
   EcalUncalibRecHitWorkerMultiFit(const edm::ParameterSet&, edm::ConsumesCollector& c);
-  EcalUncalibRecHitWorkerMultiFit(){};
+  EcalUncalibRecHitWorkerMultiFit() {}
 
 private:
   void set(const edm::EventSetup& es) override;
@@ -168,6 +169,8 @@ private:
   double CCTimeShiftWrtRations_;
   double CCtargetTimePrecision_;
   double CCtargetTimePrecisionForDelayedPulses_;
+  bool crossCorrelationUseSlewCorrectionEB_;
+  bool crossCorrelationUseSlewCorrectionEE_;
 };
 
 EcalUncalibRecHitWorkerMultiFit::EcalUncalibRecHitWorkerMultiFit(const edm::ParameterSet& ps, edm::ConsumesCollector& c)
@@ -216,8 +219,10 @@ EcalUncalibRecHitWorkerMultiFit::EcalUncalibRecHitWorkerMultiFit(const edm::Para
   grpsToken_ = c.esConsumes<EcalWeightXtalGroups, EcalWeightXtalGroupsRcd>();
   wgtsToken_ = c.esConsumes<EcalTBWeights, EcalTBWeightsRcd>();
   timeCorrBiasToken_ = c.esConsumes<EcalTimeBiasCorrections, EcalTimeBiasCorrectionsRcd>();
-  itimeToken_ = c.esConsumes<EcalTimeCalibConstants, EcalTimeCalibConstantsRcd>();
-  offtimeToken_ = c.esConsumes<EcalTimeOffsetConstant, EcalTimeOffsetConstantRcd>();
+  itimeToken_ =
+      c.esConsumes<EcalTimeCalibConstants, EcalTimeCalibConstantsRcd>(ps.getParameter<edm::ESInputTag>("timeCalibTag"));
+  offtimeToken_ = c.esConsumes<EcalTimeOffsetConstant, EcalTimeOffsetConstantRcd>(
+      ps.getParameter<edm::ESInputTag>("timeOffsetTag"));
 
   // algorithm to be used for timing
   auto const& timeAlgoName = ps.getParameter<std::string>("timealgo");
@@ -235,11 +240,13 @@ EcalUncalibRecHitWorkerMultiFit::EcalUncalibRecHitWorkerMultiFit(const edm::Para
     CCminTimeToBeLateMin_ = ps.getParameter<double>("crossCorrelationMinTimeToBeLateMin") / ecalcctiming::clockToNS;
     CCminTimeToBeLateMax_ = ps.getParameter<double>("crossCorrelationMinTimeToBeLateMax") / ecalcctiming::clockToNS;
     CCTimeShiftWrtRations_ = ps.getParameter<double>("crossCorrelationTimeShiftWrtRations");
+    crossCorrelationUseSlewCorrectionEB_ = ps.getParameter<bool>("crossCorrelationUseSlewCorrectionEB");
+    crossCorrelationUseSlewCorrectionEE_ = ps.getParameter<bool>("crossCorrelationUseSlewCorrectionEE");
     computeCC_ = std::make_unique<EcalUncalibRecHitTimingCCAlgo>(startTime, stopTime);
   } else if (timeAlgoName != "None")
     edm::LogError("EcalUncalibRecHitError") << "No time estimation algorithm defined";
 
-  // ratio method parameters
+  // time reco parameters
   EBtimeFitParameters_ = ps.getParameter<std::vector<double>>("EBtimeFitParameters");
   EEtimeFitParameters_ = ps.getParameter<std::vector<double>>("EEtimeFitParameters");
   EBamplitudeFitParameters_ = ps.getParameter<std::vector<double>>("EBamplitudeFitParameters");
@@ -637,20 +644,20 @@ void EcalUncalibRecHitWorkerMultiFit::run(const edm::Event& evt,
         for (unsigned int ibx = 0; ibx < activeBX.size(); ++ibx)
           amplitudes[ibx] = uncalibRecHit.outOfTimeAmplitude(ibx);
 
-        float jitterError = 0.;
-        float jitter =
-            computeCC_->computeTimeCC(
-                *itdg, amplitudes, aped, aGain, fullpulse, uncalibRecHit, jitterError, CCtargetTimePrecision_, true) +
-            CCTimeShiftWrtRations_ / ecalcctiming::clockToNS;
+        bool const doSlewCorrection =
+            barrel ? crossCorrelationUseSlewCorrectionEB_ : crossCorrelationUseSlewCorrectionEE_;
+
+        float jitter = computeCC_->computeTimeCC(
+                           *itdg, amplitudes, aped, aGain, fullpulse, CCtargetTimePrecision_, true, doSlewCorrection) +
+                       CCTimeShiftWrtRations_ / ecalcctiming::clockToNS;
         float noCorrectedJitter = computeCC_->computeTimeCC(*itdg,
                                                             amplitudes,
                                                             aped,
                                                             aGain,
                                                             fullpulse,
-                                                            uncalibRecHit,
-                                                            jitterError,
                                                             CCtargetTimePrecisionForDelayedPulses_,
-                                                            false) +
+                                                            false,
+                                                            doSlewCorrection) +
                                   CCTimeShiftWrtRations_ / ecalcctiming::clockToNS;
 
         uncalibRecHit.setJitter(jitter);
@@ -738,7 +745,7 @@ edm::ParameterSetDescription EcalUncalibRecHitWorkerMultiFit::getAlgoDescription
               edm::ParameterDescription<bool>("dynamicPedestalsEE", false, true) and
               edm::ParameterDescription<bool>("mitigateBadSamplesEB", false, true) and
               edm::ParameterDescription<bool>("mitigateBadSamplesEE", false, true) and
-              edm::ParameterDescription<bool>("gainSwitchUseMaxSampleEB", false, true) and
+              edm::ParameterDescription<bool>("gainSwitchUseMaxSampleEB", true, true) and
               edm::ParameterDescription<bool>("gainSwitchUseMaxSampleEE", false, true) and
               edm::ParameterDescription<bool>("selectiveBadSampleCriteriaEB", false, true) and
               edm::ParameterDescription<bool>("selectiveBadSampleCriteriaEE", false, true) and
@@ -768,6 +775,8 @@ edm::ParameterSetDescription EcalUncalibRecHitWorkerMultiFit::getAlgoDescription
                                                              true) and
               edm::ParameterDescription<std::vector<double>>("EBamplitudeFitParameters", {1.138, 1.652}, true) and
               edm::ParameterDescription<std::vector<double>>("EEamplitudeFitParameters", {1.890, 1.400}, true) and
+              edm::ParameterDescription<edm::ESInputTag>("timeCalibTag", edm::ESInputTag(), true) and
+              edm::ParameterDescription<edm::ESInputTag>("timeOffsetTag", edm::ESInputTag(), true) and
               edm::ParameterDescription<double>("EBtimeFitLimits_Lower", 0.2, true) and
               edm::ParameterDescription<double>("EBtimeFitLimits_Upper", 1.4, true) and
               edm::ParameterDescription<double>("EEtimeFitLimits_Lower", 0.2, true) and
@@ -776,21 +785,23 @@ edm::ParameterSetDescription EcalUncalibRecHitWorkerMultiFit::getAlgoDescription
               edm::ParameterDescription<double>("EEtimeConstantTerm", 1.0, true) and
               edm::ParameterDescription<double>("EBtimeNconst", 28.5, true) and
               edm::ParameterDescription<double>("EEtimeNconst", 31.8, true) and
-              edm::ParameterDescription<double>("outOfTimeThresholdGain12pEB", 5, true) and
-              edm::ParameterDescription<double>("outOfTimeThresholdGain12mEB", 5, true) and
-              edm::ParameterDescription<double>("outOfTimeThresholdGain61pEB", 5, true) and
-              edm::ParameterDescription<double>("outOfTimeThresholdGain61mEB", 5, true) and
+              edm::ParameterDescription<double>("outOfTimeThresholdGain12pEB", 5., true) and
+              edm::ParameterDescription<double>("outOfTimeThresholdGain12mEB", 5., true) and
+              edm::ParameterDescription<double>("outOfTimeThresholdGain61pEB", 5., true) and
+              edm::ParameterDescription<double>("outOfTimeThresholdGain61mEB", 5., true) and
               edm::ParameterDescription<double>("outOfTimeThresholdGain12pEE", 1000, true) and
               edm::ParameterDescription<double>("outOfTimeThresholdGain12mEE", 1000, true) and
               edm::ParameterDescription<double>("outOfTimeThresholdGain61pEE", 1000, true) and
               edm::ParameterDescription<double>("outOfTimeThresholdGain61mEE", 1000, true) and
               edm::ParameterDescription<double>("amplitudeThresholdEB", 10, true) and
               edm::ParameterDescription<double>("amplitudeThresholdEE", 10, true) and
-              edm::ParameterDescription<double>("crossCorrelationStartTime", -15.0, true) and
+              edm::ParameterDescription<bool>("crossCorrelationUseSlewCorrectionEB", true, true) and
+              edm::ParameterDescription<bool>("crossCorrelationUseSlewCorrectionEE", false, true) and
+              edm::ParameterDescription<double>("crossCorrelationStartTime", -25.0, true) and
               edm::ParameterDescription<double>("crossCorrelationStopTime", 25.0, true) and
               edm::ParameterDescription<double>("crossCorrelationTargetTimePrecision", 0.01, true) and
               edm::ParameterDescription<double>("crossCorrelationTargetTimePrecisionForDelayedPulses", 0.05, true) and
-              edm::ParameterDescription<double>("crossCorrelationTimeShiftWrtRations", 1., true) and
+              edm::ParameterDescription<double>("crossCorrelationTimeShiftWrtRations", 0., true) and
               edm::ParameterDescription<double>("crossCorrelationMinTimeToBeLateMin", 2., true) and
               edm::ParameterDescription<double>("crossCorrelationMinTimeToBeLateMax", 5., true));
 

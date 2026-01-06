@@ -330,7 +330,7 @@ public:
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions);
 
 private:
-  edm::InputSource::ItemType getNextItemType() override;
+  edm::InputSource::ItemTypeInfo getNextItemType() override;
 
   std::shared_ptr<edm::FileBlock> readFile_() override;
   std::shared_ptr<edm::RunAuxiliary> readRunAuxiliary_() override;
@@ -440,7 +440,7 @@ DQMRootSource::DQMRootSource(edm::ParameterSet const& iPSet, const edm::InputSou
           {"LUMI", MonitorElementData::Scope::LUMI},
           {"RUN", MonitorElementData::Scope::RUN},
           {"JOB", MonitorElementData::Scope::JOB}}[iPSet.getUntrackedParameter<std::string>("reScope", "JOB")]),
-      m_nextItemType(edm::InputSource::IsFile),
+      m_nextItemType(edm::InputSource::ItemType::IsFile),
       m_treeReaders(kNIndicies, std::shared_ptr<TreeReaderBase>()),
       m_currentIndex(0),
       m_openFiles(std::vector<OpenFileInfo>()),
@@ -448,23 +448,26 @@ DQMRootSource::DQMRootSource(edm::ParameterSet const& iPSet, const edm::InputSou
   edm::sortAndRemoveOverlaps(m_lumisToProcess);
 
   if (m_catalog.fileNames(0).empty()) {
-    m_nextItemType = edm::InputSource::IsStop;
+    m_nextItemType = edm::InputSource::ItemType::IsStop;
   } else {
-    m_treeReaders[kIntIndex].reset(new TreeSimpleReader<Long64_t>(MonitorElementData::Kind::INT, m_rescope));
-    m_treeReaders[kFloatIndex].reset(new TreeSimpleReader<double>(MonitorElementData::Kind::REAL, m_rescope));
-    m_treeReaders[kStringIndex].reset(new TreeStringReader(MonitorElementData::Kind::STRING, m_rescope));
-    m_treeReaders[kTH1FIndex].reset(new TreeObjectReader<TH1F>(MonitorElementData::Kind::TH1F, m_rescope));
-    m_treeReaders[kTH1SIndex].reset(new TreeObjectReader<TH1S>(MonitorElementData::Kind::TH1S, m_rescope));
-    m_treeReaders[kTH1DIndex].reset(new TreeObjectReader<TH1D>(MonitorElementData::Kind::TH1D, m_rescope));
-    m_treeReaders[kTH1IIndex].reset(new TreeObjectReader<TH1I>(MonitorElementData::Kind::TH1I, m_rescope));
-    m_treeReaders[kTH2FIndex].reset(new TreeObjectReader<TH2F>(MonitorElementData::Kind::TH2F, m_rescope));
-    m_treeReaders[kTH2SIndex].reset(new TreeObjectReader<TH2S>(MonitorElementData::Kind::TH2S, m_rescope));
-    m_treeReaders[kTH2DIndex].reset(new TreeObjectReader<TH2D>(MonitorElementData::Kind::TH2D, m_rescope));
-    m_treeReaders[kTH2IIndex].reset(new TreeObjectReader<TH2I>(MonitorElementData::Kind::TH2I, m_rescope));
-    m_treeReaders[kTH3FIndex].reset(new TreeObjectReader<TH3F>(MonitorElementData::Kind::TH3F, m_rescope));
-    m_treeReaders[kTProfileIndex].reset(new TreeObjectReader<TProfile>(MonitorElementData::Kind::TPROFILE, m_rescope));
-    m_treeReaders[kTProfile2DIndex].reset(
-        new TreeObjectReader<TProfile2D>(MonitorElementData::Kind::TPROFILE2D, m_rescope));
+    m_treeReaders[kIntIndex] = std::make_shared<TreeSimpleReader<Long64_t>>(MonitorElementData::Kind::INT, m_rescope);
+    m_treeReaders[kFloatIndex] = std::make_shared<TreeSimpleReader<double>>(MonitorElementData::Kind::REAL, m_rescope);
+    m_treeReaders[kStringIndex] = std::make_shared<TreeStringReader>(MonitorElementData::Kind::STRING, m_rescope);
+    m_treeReaders[kTH1FIndex] = std::make_shared<TreeObjectReader<TH1F>>(MonitorElementData::Kind::TH1F, m_rescope);
+    m_treeReaders[kTH1SIndex] = std::make_shared<TreeObjectReader<TH1S>>(MonitorElementData::Kind::TH1S, m_rescope);
+    m_treeReaders[kTH1DIndex] = std::make_shared<TreeObjectReader<TH1D>>(MonitorElementData::Kind::TH1D, m_rescope);
+    m_treeReaders[kTH1IIndex] = std::make_shared<TreeObjectReader<TH1I>>(MonitorElementData::Kind::TH1I, m_rescope);
+    m_treeReaders[kTH2FIndex] = std::make_shared<TreeObjectReader<TH2F>>(MonitorElementData::Kind::TH2F, m_rescope);
+    m_treeReaders[kTH2SIndex] = std::make_shared<TreeObjectReader<TH2S>>(MonitorElementData::Kind::TH2S, m_rescope);
+    m_treeReaders[kTH2DIndex] = std::make_shared<TreeObjectReader<TH2D>>(MonitorElementData::Kind::TH2D, m_rescope);
+    m_treeReaders[kTH2PolyIndex] =
+        std::make_shared<TreeObjectReader<TH2Poly>>(MonitorElementData::Kind::TH2Poly, m_rescope);
+    m_treeReaders[kTH2IIndex] = std::make_shared<TreeObjectReader<TH2I>>(MonitorElementData::Kind::TH2I, m_rescope);
+    m_treeReaders[kTH3FIndex] = std::make_shared<TreeObjectReader<TH3F>>(MonitorElementData::Kind::TH3F, m_rescope);
+    m_treeReaders[kTProfileIndex] =
+        std::make_shared<TreeObjectReader<TProfile>>(MonitorElementData::Kind::TPROFILE, m_rescope);
+    m_treeReaders[kTProfile2DIndex] =
+        std::make_shared<TreeObjectReader<TProfile2D>>(MonitorElementData::Kind::TPROFILE2D, m_rescope);
   }
 
   produces<DQMToken, edm::Transition::BeginRun>("DQMGenerationRecoRun");
@@ -483,7 +486,7 @@ DQMRootSource::~DQMRootSource() {
 // member functions
 //
 
-edm::InputSource::ItemType DQMRootSource::getNextItemType() { return m_nextItemType; }
+edm::InputSource::ItemTypeInfo DQMRootSource::getNextItemType() { return m_nextItemType; }
 
 // We will read the metadata of all files and fill m_fileMetadatas vector
 std::shared_ptr<edm::FileBlock> DQMRootSource::readFile_() {
@@ -630,9 +633,9 @@ std::shared_ptr<edm::FileBlock> DQMRootSource::readFile_() {
 
   // Stop if there's nothing to process. Otherwise start the run.
   if (m_fileMetadatas.empty())
-    m_nextItemType = edm::InputSource::IsStop;
+    m_nextItemType = edm::InputSource::ItemType::IsStop;
   else
-    m_nextItemType = edm::InputSource::IsRun;
+    m_nextItemType = edm::InputSource::ItemType::IsRun;
 
   // We have to return something but not sure why
   return std::make_shared<edm::FileBlock>();
@@ -728,18 +731,18 @@ bool DQMRootSource::isRunOrLumiTransition() const {
 
 void DQMRootSource::readNextItemType() {
   if (m_currentIndex == 0) {
-    m_nextItemType = edm::InputSource::IsRun;
+    m_nextItemType = edm::InputSource::ItemType::IsRun;
   } else if (m_currentIndex > m_fileMetadatas.size() - 1) {
     // We reached the end
-    m_nextItemType = edm::InputSource::IsStop;
+    m_nextItemType = edm::InputSource::ItemType::IsStop;
   } else {
     FileMetadata previousMetadata = m_fileMetadatas[m_currentIndex - 1];
     FileMetadata metadata = m_fileMetadatas[m_currentIndex];
 
     if (previousMetadata.m_run != metadata.m_run) {
-      m_nextItemType = edm::InputSource::IsRun;
+      m_nextItemType = edm::InputSource::ItemType::IsRun;
     } else if (previousMetadata.m_lumi != metadata.m_lumi) {
-      m_nextItemType = edm::InputSource::IsLumi;
+      m_nextItemType = edm::InputSource::ItemType::IsLumi;
     }
   }
 }

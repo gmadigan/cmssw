@@ -32,17 +32,18 @@
 #include "CommonTools/UtilAlgos/interface/TFileService.h"
 #include "DataFormats/BeamSpot/interface/BeamSpot.h"
 #include "DataFormats/Common/interface/Association.h"
+#include "DataFormats/Common/interface/RefToBase.h"
 #include "DataFormats/Common/interface/ValueMap.h"
 #include "DataFormats/TrackReco/interface/Track.h"
 #include "DataFormats/TrackReco/interface/TrackFwd.h"
 #include "DataFormats/VertexReco/interface/Vertex.h"
 #include "DataFormats/VertexReco/interface/VertexFwd.h"
-#include "FWCore/ServiceRegistry/interface/Service.h"
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/Framework/interface/Frameworkfwd.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/Framework/interface/one/EDAnalyzer.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
+#include "FWCore/ServiceRegistry/interface/Service.h"
 #include "FWCore/Utilities/interface/InputTag.h"
 #include "FWCore/Utilities/interface/isFinite.h"
 
@@ -51,6 +52,50 @@
 //
 
 using reco::TrackCollection;
+
+namespace gpVertexAnalyzer {
+  void setBinLog(TAxis *axis) {
+    int bins = axis->GetNbins();
+    float from = axis->GetXmin();
+    float to = axis->GetXmax();
+    float width = (to - from) / bins;
+    std::vector<float> new_bins(bins + 1, 0);
+    for (int i = 0; i <= bins; i++) {
+      new_bins[i] = TMath::Power(10, from + i * width);
+    }
+    axis->Set(bins, new_bins.data());
+  }
+
+  void setBinLogX(TH1 *h) {
+    TAxis *axis = h->GetXaxis();
+    setBinLog(axis);
+  }
+
+  void setBinLogY(TH1 *h) {
+    TAxis *axis = h->GetYaxis();
+    setBinLog(axis);
+  }
+
+  template <typename... Args>
+  TProfile *makeProfileIfLog(const edm::Service<TFileService> &fs, bool logx, bool logy, Args &&...args) {
+    auto prof = fs->make<TProfile>(std::forward<Args>(args)...);
+    if (logx)
+      setBinLogX(prof);
+    if (logy)
+      setBinLogY(prof);
+    return prof;
+  }
+
+  template <typename... Args>
+  TH1D *makeTH1IfLog(const edm::Service<TFileService> &fs, bool logx, bool logy, Args &&...args) {
+    auto h1 = fs->make<TH1D>(std::forward<Args>(args)...);
+    if (logx)
+      setBinLogX(h1);
+    if (logy)
+      setBinLogY(h1);
+    return h1;
+  }
+}  // namespace gpVertexAnalyzer
 
 class GeneralPurposeVertexAnalyzer : public edm::one::EDAnalyzer<edm::one::SharedResources> {
 public:
@@ -70,6 +115,19 @@ private:
   // ----------member data ---------------------------
   edm::Service<TFileService> fs_;
 
+  struct IPMonitoring {
+    std::string varname_;
+    float pTcut_;
+    TH1D *IP_, *IPErr_, *IPPull_;
+    TProfile *IPVsPhi_, *IPVsEta_, *IPVsPt_;
+    TProfile *IPErrVsPhi_, *IPErrVsEta_, *IPErrVsPt_;
+    TProfile2D *IPVsEtaVsPhi_, *IPErrVsEtaVsPhi_;
+
+    void bookIPMonitor(const edm::ParameterSet &, const edm::Service<TFileService> fs);
+    void fillIPMonitor(const edm::RefToBase<reco::Track> &tk, const math::XYZPoint &pv);
+  };
+
+  const edm::ParameterSet conf_;
   const int ndof_;
   bool errorPrinted_;
 
@@ -116,23 +174,220 @@ private:
   TH1D *type[2];
   TH1D *bsX, *bsY, *bsZ, *bsSigmaZ, *bsDxdz, *bsDydz, *bsBeamWidthX, *bsBeamWidthY, *bsType;
 
-  TH1D *sumpt, *ntracks, *weight, *chi2ndf, *chi2prob;
-  TH1D *dxy, *dxy2, *dz, *dxyErr, *dzErr;
+  TH1D *trackpt, *sumpt, *ntracks, *weight, *chi2ndf, *chi2prob;
+  TH1D *dxy2;
   TH1D *phi_pt1, *eta_pt1;
   TH1D *phi_pt10, *eta_pt10;
-  TProfile *dxyVsPhi_pt1, *dzVsPhi_pt1;
-  TProfile *dxyVsEta_pt1, *dzVsEta_pt1;
-  TProfile2D *dxyVsEtaVsPhi_pt1, *dzVsEtaVsPhi_pt1;
-  TProfile *dxyVsPhi_pt10, *dzVsPhi_pt10;
-  TProfile *dxyVsEta_pt10, *dzVsEta_pt10;
-  TProfile2D *dxyVsEtaVsPhi_pt10, *dzVsEtaVsPhi_pt10;
+
+  // IP monitoring structs
+  IPMonitoring dxy_pt1;
+  IPMonitoring dxy_pt10;
+
+  IPMonitoring dz_pt1;
+  IPMonitoring dz_pt10;
 };
+
+void GeneralPurposeVertexAnalyzer::IPMonitoring::bookIPMonitor(const edm::ParameterSet &config,
+                                                               const edm::Service<TFileService> fs) {
+  // Lambda for range validation
+  auto checkRange = [](const std::string &name, double min, double max) {
+    if (min >= max) {
+      throw cms::Exception("IPMonitoring")
+          << "Invalid range for " << name << ": min (" << min << ") >= max (" << max << ")";
+    }
+  };
+
+  int VarBin = config.getParameter<int>(fmt::format("D{}Bin", varname_));
+  double VarMin = config.getParameter<double>(fmt::format("D{}Min", varname_));
+  double VarMax = config.getParameter<double>(fmt::format("D{}Max", varname_));
+  checkRange(fmt::format("D{}", varname_), VarMin, VarMax);
+
+  int PhiBin = config.getParameter<int>("PhiBin");
+  int PhiBin2D = config.getParameter<int>("PhiBin2D");
+  double PhiMin = config.getParameter<double>("PhiMin");
+  double PhiMax = config.getParameter<double>("PhiMax");
+  checkRange("Phi", PhiMin, PhiMax);
+
+  int EtaBin = config.getParameter<int>("EtaBin");
+  int EtaBin2D = config.getParameter<int>("EtaBin2D");
+  double EtaMin = config.getParameter<double>("EtaMin");
+  double EtaMax = config.getParameter<double>("EtaMax");
+  checkRange("Eta", EtaMin, EtaMax);
+
+  int PtBin = config.getParameter<int>("PtBin");
+  double PtMin = config.getParameter<double>("PtMin") * pTcut_;
+  double PtMax = config.getParameter<double>("PtMax") * pTcut_;
+  checkRange("Pt", PtMin, PtMax);
+
+  IP_ = fs->make<TH1D>(fmt::format("d{}_pt{}", varname_, pTcut_).c_str(),
+                       fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_).c_str(),
+                       VarBin,
+                       VarMin,
+                       VarMax);
+
+  IPErr_ = fs->make<TH1D>(fmt::format("d{}Err_pt{}", varname_, pTcut_).c_str(),
+                          fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_).c_str(),
+                          100,
+                          0.,
+                          (varname_.find("xy") != std::string::npos) ? 2000. : 10000.);
+
+  IPPull_ = fs->make<TH1D>(
+      fmt::format("d{}Pull_pt{}", varname_, pTcut_).c_str(),
+      fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}}/#sigma_{{d_{{{}}}}}", pTcut_, varname_, varname_).c_str(),
+      100,
+      -5.,
+      5.);
+
+  IPVsPhi_ =
+      fs->make<TProfile>(fmt::format("d{}VsPhi_pt{}", varname_, pTcut_).c_str(),
+                         fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track #phi", pTcut_, varname_).c_str(),
+                         PhiBin,
+                         PhiMin,
+                         PhiMax,
+                         //VarBin,
+                         VarMin,
+                         VarMax);
+  IPVsPhi_->SetXTitle("PV track (p_{T} > 1 GeV) #phi");
+  IPVsPhi_->SetYTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_).c_str());
+
+  IPVsEta_ =
+      fs->make<TProfile>(fmt::format("d{}VsEta_pt{}", varname_, pTcut_).c_str(),
+                         fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track #eta", pTcut_, varname_).c_str(),
+                         EtaBin,
+                         EtaMin,
+                         EtaMax,
+                         //VarBin,
+                         VarMin,
+                         VarMax);
+  IPVsEta_->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
+  IPVsEta_->SetYTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_).c_str());
+
+  IPVsPt_ = gpVertexAnalyzer::makeProfileIfLog(
+      fs,
+      true,  /* x-axis */
+      false, /* y-axis */
+      fmt::format("d{}VsPt_pt{}", varname_, pTcut_).c_str(),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track p_{{T}}", pTcut_, varname_).c_str(),
+      PtBin,
+      log10(PtMin),
+      log10(PtMax),
+      VarMin,
+      VarMax,
+      "");
+  IPVsPt_->SetXTitle("PV track (p_{T} > 1 GeV) p_{T} [GeV]");
+  IPVsPt_->SetYTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_).c_str());
+
+  IPErrVsPhi_ =
+      fs->make<TProfile>(fmt::format("d{}ErrVsPhi_pt{}", varname_, pTcut_).c_str(),
+                         fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track #phi", pTcut_, varname_).c_str(),
+                         PhiBin,
+                         PhiMin,
+                         PhiMax,
+                         //VarBin,
+                         0.,
+                         (varname_.find("xy") != std::string::npos) ? 100. : 200.);
+  IPErrVsPhi_->SetXTitle("PV track (p_{T} > 1 GeV) #phi");
+  IPErrVsPhi_->SetYTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_).c_str());
+
+  IPErrVsEta_ =
+      fs->make<TProfile>(fmt::format("d{}ErrVsEta_pt{}", varname_, pTcut_).c_str(),
+                         fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track #eta", pTcut_, varname_).c_str(),
+                         EtaBin,
+                         EtaMin,
+                         EtaMax,
+                         //VarBin,
+                         0.,
+                         (varname_.find("xy") != std::string::npos) ? 100. : 200.);
+  IPErrVsEta_->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
+  IPErrVsEta_->SetYTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_).c_str());
+
+  IPErrVsPt_ = gpVertexAnalyzer::makeProfileIfLog(
+      fs,
+      true,  /* x-axis */
+      false, /* y-axis */
+      fmt::format("d{}ErrVsPt_pt{}", varname_, pTcut_).c_str(),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track p_{{T}}", pTcut_, varname_).c_str(),
+      PtBin,
+      log10(PtMin),
+      log10(PtMax),
+      VarMin,
+      VarMax,
+      "");
+  IPErrVsPt_->SetXTitle("PV track (p_{T} > 1 GeV) p_{T} [GeV]");
+  IPErrVsPt_->SetYTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_).c_str());
+
+  IPVsEtaVsPhi_ = fs->make<TProfile2D>(
+      fmt::format("d{}VsEtaVsPhi_pt{}", varname_, pTcut_).c_str(),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track #eta VS track #phi", pTcut_, varname_).c_str(),
+      EtaBin2D,
+      EtaMin,
+      EtaMax,
+      PhiBin2D,
+      PhiMin,
+      PhiMax,
+      //VarBin,
+      VarMin,
+      VarMax);
+  IPVsEtaVsPhi_->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
+  IPVsEtaVsPhi_->SetYTitle("PV track (p_{T} > 1 GeV) #phi");
+  IPVsEtaVsPhi_->SetZTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_).c_str());
+
+  IPErrVsEtaVsPhi_ = fs->make<TProfile2D>(
+      fmt::format("d{}ErrVsEtaVsPhi_pt{}", varname_, pTcut_).c_str(),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track #eta VS track #phi", pTcut_, varname_).c_str(),
+      EtaBin2D,
+      EtaMin,
+      EtaMax,
+      PhiBin2D,
+      PhiMin,
+      PhiMax,
+      // VarBin,
+      0.,
+      (varname_.find("xy") != std::string::npos) ? 100. : 200.);
+  IPErrVsEtaVsPhi_->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
+  IPErrVsEtaVsPhi_->SetYTitle("PV track (p_{T} > 1 GeV) #phi");
+  IPErrVsEtaVsPhi_->SetZTitle(
+      fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_).c_str());
+}
+
+void GeneralPurposeVertexAnalyzer::IPMonitoring::fillIPMonitor(const edm::RefToBase<reco::Track> &tk,
+                                                               const math::XYZPoint &pv) {
+  float value = 999.f, error = 9999.f;
+
+  if (varname_ == "xy") {
+    value = tk->dxy(pv) * cmToUm;
+    error = tk->dxyError() * cmToUm;
+  } else if (varname_ == "z") {
+    value = tk->dz(pv) * cmToUm;
+    error = tk->dzError() * cmToUm;
+  } else {
+    throw cms::Exception("IPMonitoring") << "Unknown varname: " << varname_ << ". Expected 'xy' or 'z\'.";
+  }
+
+  const float eta = tk->eta();
+  const float phi = tk->phi();
+  const float pt = tk->pt();
+
+  IP_->Fill(value);
+  IPVsPhi_->Fill(phi, value);
+  IPVsEta_->Fill(eta, value);
+  IPVsPt_->Fill(pt, value);
+  IPVsEtaVsPhi_->Fill(eta, phi, value);
+
+  IPErr_->Fill(error);
+  IPPull_->Fill(value / error);
+  IPErrVsPhi_->Fill(phi, error);
+  IPErrVsEta_->Fill(eta, error);
+  IPErrVsPt_->Fill(pt, error);
+  IPErrVsEtaVsPhi_->Fill(eta, phi, error);
+}
 
 //
 // constructors and destructor
 //
 GeneralPurposeVertexAnalyzer::GeneralPurposeVertexAnalyzer(const edm::ParameterSet &iConfig)
-    : ndof_(iConfig.getParameter<int>("ndof")),
+    : conf_(iConfig),
+      ndof_(iConfig.getParameter<int>("ndof")),
       errorPrinted_(false),
       vertexInputTag_(iConfig.getParameter<edm::InputTag>("vertexLabel")),
       beamSpotInputTag_(iConfig.getParameter<edm::InputTag>("beamSpotLabel")),
@@ -170,32 +425,17 @@ GeneralPurposeVertexAnalyzer::GeneralPurposeVertexAnalyzer(const edm::ParameterS
       bsBeamWidthX(nullptr),
       bsBeamWidthY(nullptr),
       bsType(nullptr),
+      trackpt(nullptr),
       sumpt(nullptr),
       ntracks(nullptr),
       weight(nullptr),
       chi2ndf(nullptr),
       chi2prob(nullptr),
-      dxy(nullptr),
       dxy2(nullptr),
-      dz(nullptr),
-      dxyErr(nullptr),
-      dzErr(nullptr),
       phi_pt1(nullptr),
       eta_pt1(nullptr),
       phi_pt10(nullptr),
-      eta_pt10(nullptr),
-      dxyVsPhi_pt1(nullptr),
-      dzVsPhi_pt1(nullptr),
-      dxyVsEta_pt1(nullptr),
-      dzVsEta_pt1(nullptr),
-      dxyVsEtaVsPhi_pt1(nullptr),
-      dzVsEtaVsPhi_pt1(nullptr),
-      dxyVsPhi_pt10(nullptr),
-      dzVsPhi_pt10(nullptr),
-      dxyVsEta_pt10(nullptr),
-      dzVsEta_pt10(nullptr),
-      dxyVsEtaVsPhi_pt10(nullptr),
-      dzVsEtaVsPhi_pt10(nullptr) {
+      eta_pt10(nullptr) {
   usesResource(TFileService::kSharedResource);
 }
 
@@ -303,6 +543,8 @@ void GeneralPurposeVertexAnalyzer::pvTracksPlots(const reco::Vertex &v) {
     }
 
     const float pt = t->pt();
+    trackpt->Fill(pt);
+
     if (pt < 1.f) {
       continue;
     }
@@ -314,38 +556,31 @@ void GeneralPurposeVertexAnalyzer::pvTracksPlots(const reco::Vertex &v) {
     const float chi2NDF = t->normalizedChi2();
     const float chi2Prob = TMath::Prob(t->chi2(), static_cast<int>(t->ndof()));
     const float Dxy = t->dxy(myVertex) * cmToUm;
-    const float Dz = t->dz(myVertex) * cmToUm;
-    const float DxyErr = t->dxyError() * cmToUm;
-    const float DzErr = t->dzError() * cmToUm;
 
     sumPT += pt2;
 
     weight->Fill(w);
     chi2ndf->Fill(chi2NDF);
     chi2prob->Fill(chi2Prob);
-    dxy->Fill(Dxy);
     dxy2->Fill(Dxy);
-    dz->Fill(Dz);
-    dxyErr->Fill(DxyErr);
-    dzErr->Fill(DzErr);
     phi_pt1->Fill(phi);
     eta_pt1->Fill(eta);
-    dxyVsPhi_pt1->Fill(phi, Dxy);
-    dzVsPhi_pt1->Fill(phi, Dz);
-    dxyVsEta_pt1->Fill(eta, Dxy);
-    dzVsEta_pt1->Fill(eta, Dz);
-    dxyVsEtaVsPhi_pt1->Fill(eta, phi, Dxy);
-    dzVsEtaVsPhi_pt1->Fill(eta, phi, Dz);
+
+    // dxy pT>1
+    dxy_pt1.fillIPMonitor(t, myVertex);
+
+    // dz pT>1
+    dz_pt1.fillIPMonitor(t, myVertex);
 
     if (pt >= 10.f) {
       phi_pt10->Fill(phi);
       eta_pt10->Fill(eta);
-      dxyVsPhi_pt10->Fill(phi, Dxy);
-      dzVsPhi_pt10->Fill(phi, Dz);
-      dxyVsEta_pt10->Fill(eta, Dxy);
-      dzVsEta_pt10->Fill(eta, Dz);
-      dxyVsEtaVsPhi_pt10->Fill(eta, phi, Dxy);
-      dzVsEtaVsPhi_pt10->Fill(eta, phi, Dz);
+
+      // dxy pT>10
+      dxy_pt10.fillIPMonitor(t, myVertex);
+
+      // dz pT>10
+      dz_pt10.fillIPMonitor(t, myVertex);
     }
   }
 
@@ -514,12 +749,11 @@ void GeneralPurposeVertexAnalyzer::beginJob() {
   sumpt = book<TH1D>("sumpt", fmt::sprintf("#Sum p_{T} of %s", s_1).c_str(), 100, -0.5, 249.5);
   chi2ndf = book<TH1D>("chi2ndf", fmt::sprintf("%s #chi^{2}/ndof", s_1).c_str(), 100, 0., 20.);
   chi2prob = book<TH1D>("chi2prob", fmt::sprintf("%s #chi^{2} probability", s_1).c_str(), 100, 0., 1.);
-  dxy = book<TH1D>("dxy", fmt::sprintf("%s d_{xy} (#mum)", s_1).c_str(), dxyBin_, dxyMin_, dxyMax_);
-  dxy2 = book<TH1D>("dxyzoom", fmt::sprintf("%s d_{xy} (#mum)", s_1).c_str(), dxyBin_, dxyMin_ / 5., dxyMax_ / 5.);
-  dxyErr = book<TH1D>("dxyErr", fmt::sprintf("%s d_{xy} error (#mum)", s_1).c_str(), 100, 0., 2000.);
-  dz = book<TH1D>("dz", fmt::sprintf("%s d_{z} (#mum)", s_1).c_str(), dzBin_, dzMin_, dzMax_);
-  dzErr = book<TH1D>("dzErr", fmt::sprintf("%s d_{z} error(#mum)", s_1).c_str(), 100, 0., 10000.);
 
+  dxy2 = book<TH1D>("dxyzoom", fmt::sprintf("%s d_{xy} (#mum)", s_1).c_str(), dxyBin_, dxyMin_ / 5., dxyMax_ / 5.);
+
+  trackpt = gpVertexAnalyzer::makeTH1IfLog(
+      fs_, true, false, "pt_track", "PV tracks p_{T};PV tracks p_{T} [GeV];#tracks", 49, log10(1.), log10(50.));
   phi_pt1 =
       book<TH1D>("phi_pt1", fmt::sprintf("%s #phi; PV tracks #phi;#tracks", s_1).c_str(), phiBin_, phiMin_, phiMax_);
   eta_pt1 =
@@ -529,141 +763,22 @@ void GeneralPurposeVertexAnalyzer::beginJob() {
   eta_pt10 =
       book<TH1D>("eta_pt10", fmt::sprintf("%s #phi; PV tracks #eta;#tracks", s_10).c_str(), etaBin_, etaMin_, etaMax_);
 
-  dxyVsPhi_pt1 = book<TProfile>("dxyVsPhi_pt1",
-                                fmt::sprintf("%s d_{xy} (#mum) VS track #phi", s_1).c_str(),
-                                phiBin_,
-                                phiMin_,
-                                phiMax_,
-                                dxyMin_,
-                                dxyMax_);
-  dxyVsPhi_pt1->SetXTitle("PV track (p_{T} > 1 GeV) #phi");
-  dxyVsPhi_pt1->SetYTitle("PV track (p_{T} > 1 GeV) d_{xy} (#mum)");
+  // initialize and book the monitors;
+  dxy_pt1.varname_ = "xy";
+  dxy_pt1.pTcut_ = 1.f;
+  dxy_pt1.bookIPMonitor(conf_, fs_);
 
-  dzVsPhi_pt1 = book<TProfile>("dzVsPhi_pt1",
-                               fmt::sprintf("%s d_{z} (#mum) VS track #phi", s_1).c_str(),
-                               phiBin_,
-                               phiMin_,
-                               phiMax_,
-                               dzMin_,
-                               dzMax_);
-  dzVsPhi_pt1->SetXTitle("PV track (p_{T} > 1 GeV) #phi");
-  dzVsPhi_pt1->SetYTitle("PV track (p_{T} > 1 GeV) d_{z} (#mum)");
+  dxy_pt10.varname_ = "xy";
+  dxy_pt10.pTcut_ = 10.f;
+  dxy_pt10.bookIPMonitor(conf_, fs_);
 
-  dxyVsEta_pt1 = book<TProfile>("dxyVsEta_pt1",
-                                fmt::sprintf("%s d_{xy} (#mum) VS track #eta", s_1).c_str(),
-                                etaBin_,
-                                etaMin_,
-                                etaMax_,
-                                dxyMin_,
-                                dxyMax_);
-  dxyVsEta_pt1->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
-  dxyVsEta_pt1->SetYTitle("PV track (p_{T} > 1 GeV) d_{xy} (#mum)");
+  dz_pt1.varname_ = "z";
+  dz_pt1.pTcut_ = 1.f;
+  dz_pt1.bookIPMonitor(conf_, fs_);
 
-  dzVsEta_pt1 = book<TProfile>("dzVsEta_pt1",
-                               fmt::sprintf("%s d_{z} (#mum) VS track #eta", s_1).c_str(),
-                               etaBin_,
-                               etaMin_,
-                               etaMax_,
-                               dzMin_,
-                               dzMax_);
-  dzVsEta_pt1->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
-  dzVsEta_pt1->SetYTitle("PV track (p_{T} > 1 GeV) d_{z} (#mum)");
-
-  dxyVsEtaVsPhi_pt1 = book<TProfile2D>("dxyVsEtaVsPhi_pt1",
-                                       fmt::sprintf("%s d_{xy} (#mum) VS track #eta VS track #phi", s_1).c_str(),
-                                       etaBin2D_,
-                                       etaMin_,
-                                       etaMax_,
-                                       phiBin2D_,
-                                       phiMin_,
-                                       phiMax_,
-                                       dxyMin_,
-                                       dxyMax_);
-  dxyVsEtaVsPhi_pt1->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
-  dxyVsEtaVsPhi_pt1->SetYTitle("PV track (p_{T} > 1 GeV) #phi");
-  dxyVsEtaVsPhi_pt1->SetZTitle("PV track (p_{T} > 1 GeV) d_{xy} (#mum)");
-
-  dzVsEtaVsPhi_pt1 = book<TProfile2D>("dzVsEtaVsPhi_pt1",
-                                      fmt::sprintf("%s d_{z} (#mum) VS track #eta VS track #phi", s_1).c_str(),
-                                      etaBin2D_,
-                                      etaMin_,
-                                      etaMax_,
-                                      phiBin2D_,
-                                      phiMin_,
-                                      phiMax_,
-                                      dzMin_,
-                                      dzMax_);
-  dzVsEtaVsPhi_pt1->SetXTitle("PV track (p_{T} > 1 GeV) #eta");
-  dzVsEtaVsPhi_pt1->SetYTitle("PV track (p_{T} > 1 GeV) #phi");
-  dzVsEtaVsPhi_pt1->SetZTitle("PV track (p_{T} > 1 GeV) d_{z} (#mum)");
-
-  dxyVsPhi_pt10 = book<TProfile>("dxyVsPhi_pt10",
-                                 fmt::sprintf("%s d_{xy} (#mum) VS track #phi", s_10).c_str(),
-                                 phiBin_,
-                                 phiMin_,
-                                 phiMax_,
-                                 dxyMin_,
-                                 dxyMax_);
-  dxyVsPhi_pt10->SetXTitle("PV track (p_{T} > 10 GeV) #phi");
-  dxyVsPhi_pt10->SetYTitle("PV track (p_{T} > 10 GeV) d_{xy} (#mum)");
-
-  dzVsPhi_pt10 = book<TProfile>("dzVsPhi_pt10",
-                                fmt::sprintf("%s d_{z} (#mum) VS track #phi", s_10).c_str(),
-                                phiBin_,
-                                phiMin_,
-                                phiMax_,
-                                dzMin_,
-                                dzMax_);
-  dzVsPhi_pt10->SetXTitle("PV track (p_{T} > 10 GeV) #phi");
-  dzVsPhi_pt10->SetYTitle("PV track (p_{T} > 10 GeV) d_{z} (#mum)");
-
-  dxyVsEta_pt10 = book<TProfile>("dxyVsEta_pt10",
-                                 fmt::sprintf("%s d_{xy} (#mum) VS track #eta", s_10).c_str(),
-                                 etaBin_,
-                                 etaMin_,
-                                 etaMax_,
-                                 dxyMin_,
-                                 dxyMax_);
-  dxyVsEta_pt10->SetXTitle("PV track (p_{T} > 10 GeV) #eta");
-  dxyVsEta_pt10->SetYTitle("PV track (p_{T} > 10 GeV) d_{xy} (#mum)");
-
-  dzVsEta_pt10 = book<TProfile>("dzVsEta_pt10",
-                                fmt::sprintf("%s d_{z} (#mum) VS track #eta", s_10).c_str(),
-                                etaBin_,
-                                etaMin_,
-                                etaMax_,
-                                dzMin_,
-                                dzMax_);
-  dzVsEta_pt10->SetXTitle("PV track (p_{T} > 10 GeV) #eta");
-  dzVsEta_pt10->SetYTitle("PV track (p_{T} > 10 GeV) d_{z} (#mum)");
-
-  dxyVsEtaVsPhi_pt10 = book<TProfile2D>("dxyVsEtaVsPhi_pt10",
-                                        fmt::sprintf("%s d_{xy} (#mum) VS track #eta VS track #phi", s_10).c_str(),
-                                        etaBin2D_,
-                                        etaMin_,
-                                        etaMax_,
-                                        phiBin2D_,
-                                        phiMin_,
-                                        phiMax_,
-                                        dxyMin_,
-                                        dxyMax_);
-  dxyVsEtaVsPhi_pt10->SetXTitle("PV track (p_{T} > 10 GeV) #eta");
-  dxyVsEtaVsPhi_pt10->SetYTitle("PV track (p_{T} > 10 GeV) #phi");
-  dxyVsEtaVsPhi_pt10->SetZTitle("PV track (p_{T} > 10 GeV) d_{xy} (#mum)");
-
-  dzVsEtaVsPhi_pt10 = book<TProfile2D>("dzVsEtaVsPhi_pt10",
-                                       fmt::sprintf("%s d_{z} (#mum) VS track #eta VS track #phi", s_10).c_str(),
-                                       etaBin2D_,
-                                       etaMin_,
-                                       etaMax_,
-                                       phiBin2D_,
-                                       phiMin_,
-                                       phiMax_,
-                                       dzMin_,
-                                       dzMax_);
-  dzVsEtaVsPhi_pt10->SetXTitle("PV track (p_{T} > 10 GeV) #eta");
-  dzVsEtaVsPhi_pt10->SetYTitle("PV track (p_{T} > 10 GeV) #phi");
-  dzVsEtaVsPhi_pt10->SetZTitle("PV track (p_{T} > 10 GeV) d_{z} (#mum)");
+  dz_pt10.varname_ = "z";
+  dz_pt10.pTcut_ = 10.f;
+  dz_pt10.bookIPMonitor(conf_, fs_);
 }
 
 // ------------ method fills 'descriptions' with the allowed parameters for the module  ------------
@@ -678,8 +793,8 @@ void GeneralPurposeVertexAnalyzer::fillDescriptions(edm::ConfigurationDescriptio
   desc.add<double>("TkSizeMin", 499.5);
   desc.add<double>("TkSizeMax", -0.5);
   desc.add<int>("DxyBin", 100);
-  desc.add<double>("DxyMin", 5000.);
-  desc.add<double>("DxyMax", -5000.);
+  desc.add<double>("DxyMin", -2000.);
+  desc.add<double>("DxyMax", 2000.);
   desc.add<int>("DzBin", 100);
   desc.add<double>("DzMin", -2000.0);
   desc.add<double>("DzMax", 2000.0);
@@ -691,6 +806,9 @@ void GeneralPurposeVertexAnalyzer::fillDescriptions(edm::ConfigurationDescriptio
   desc.add<int>("EtaBin2D", 8);
   desc.add<double>("EtaMin", -2.7);
   desc.add<double>("EtaMax", 2.7);
+  desc.add<int>("PtBin", 49);
+  desc.add<double>("PtMin", 1.);
+  desc.add<double>("PtMax", 50.);
   descriptions.addWithDefaultLabel(desc);
 }
 

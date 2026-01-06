@@ -2,15 +2,19 @@ import FWCore.ParameterSet.Config as cms
 
 from Configuration.StandardSequences.RawToDigi_cff import *
 
+from Configuration.ProcessModifiers.alpaka_cff import alpaka
+
 scalersRawToDigi.scalersInputTag = 'rawDataRepacker'
 csctfDigis.producer = 'rawDataRepacker'
 dttfDigis.DTTF_FED_Source = 'rawDataRepacker'
 gctDigis.inputLabel = 'rawDataRepacker'
 gtDigis.DaqGtInputTag = 'rawDataRepacker'
 gtEvmDigis.EvmGtInputTag = 'rawDataRepacker'
-siPixelDigis.cpu.InputLabel = 'rawDataRepacker'
+siPixelDigis.InputLabel = 'rawDataRepacker'
 siStripDigis.ProductLabel = 'rawDataRepacker'
-ecalDigis.cpu.InputLabel = 'rawDataRepacker'
+(~alpaka).toModify(ecalDigis, InputLabel = 'rawDataRepacker')
+ecalDigisPortable.InputLabel = 'rawDataRepacker'
+ecalDigisLegacy.InputLabel = 'rawDataRepacker'
 ecalPreshowerDigis.sourceTag = 'rawDataRepacker'
 hcalDigis.InputLabel = 'rawDataRepacker'
 muonCSCDigis.InputObjects = 'rawDataRepacker'

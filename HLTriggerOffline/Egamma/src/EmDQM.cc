@@ -8,14 +8,14 @@ using namespace ROOT::Math::VectorUtil;
 ////////////////////////////////////////////////////////////////////////////////
 //                             Constructor                                    //
 ////////////////////////////////////////////////////////////////////////////////
-EmDQM::EmDQM(const edm::ParameterSet &pset_) : pset(pset_) {
+EmDQM::EmDQM(const edm::ParameterSet &pset) {
   // are we running in automatic configuration mode with the HLTConfigProvider
   // or with a per path python config file
   autoConfMode_ = pset.getUntrackedParameter<bool>("autoConfMode", false);
 
   // set global parameters
-  triggerObject_ = pset_.getParameter<edm::InputTag>("triggerobject");
-  verbosity_ = pset_.getUntrackedParameter<unsigned int>("verbosity", 0);
+  triggerObject_ = pset.getParameter<edm::InputTag>("triggerobject");
+  verbosity_ = pset.getUntrackedParameter<unsigned int>("verbosity", 0);
   genEtaAcc_ = pset.getParameter<double>("genEtaAcc");
   genEtAcc_ = pset.getParameter<double>("genEtAcc");
   ptMax_ = pset.getUntrackedParameter<double>("PtMax", 1000.);
@@ -1116,7 +1116,7 @@ void EmDQM::dqmEndRun(edm::Run const &iRun, edm::EventSetup const &iSetup) {
 
 // returns count of non-overlapping occurrences of 'sub' in 'str'
 int EmDQM::countSubstring(const std::string &str, const std::string &sub) {
-  if (sub.length() == 0)
+  if (sub.empty())
     return 0;
   int count = 0;
   for (size_t offset = str.find(sub); offset != std::string::npos; offset = str.find(sub, offset + sub.length())) {

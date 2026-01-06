@@ -6,7 +6,6 @@
 #include <Eigen/Dense>
 
 #include "DataFormats/SoATemplate/interface/SoALayout.h"
-#include "DataFormats/SoATemplate/interface/SoAView.h"
 #include "HeterogeneousCore/CUDAUtilities/interface/cudaCheck.h"
 #include "HeterogeneousCore/CUDAUtilities/interface/requireDevices.h"
 
@@ -33,8 +32,11 @@ GENERATE_SOA_LAYOUT(SoAHostDeviceLayoutTemplate,
                     SOA_SCALAR(const char*, description),
                     SOA_SCALAR(uint32_t, someNumber))
 
-using SoAHostDeviceLayout = SoAHostDeviceLayoutTemplate<>;
+using SoAHostDeviceLayout =
+    SoAHostDeviceLayoutTemplate<cms::soa::CacheLineSize::NvidiaGPU, cms::soa::AlignmentEnforcement::enforced>;
 using SoAHostDeviceView = SoAHostDeviceLayout::View;
+using SoAHostDeviceRangeCheckingView =
+    SoAHostDeviceLayout::ViewTemplate<cms::soa::RestrictQualify::enabled, cms::soa::RangeChecking::enabled>;
 using SoAHostDeviceConstView = SoAHostDeviceLayout::ConstView;
 
 GENERATE_SOA_LAYOUT(SoADeviceOnlyLayoutTemplate,
@@ -48,24 +50,27 @@ GENERATE_SOA_LAYOUT(SoADeviceOnlyLayoutTemplate,
 using SoADeviceOnlyLayout = SoADeviceOnlyLayoutTemplate<>;
 using SoADeviceOnlyView = SoADeviceOnlyLayout::View;
 
-// A 1 to 1 view of the store (except for unsupported types).
-GENERATE_SOA_VIEW(SoAFullDeviceConstViewTemplate,
-                  SoAFullDeviceViewTemplate,
-                  SOA_VIEW_LAYOUT_LIST(SOA_VIEW_LAYOUT(SoAHostDeviceLayout, soaHD),
-                                       SOA_VIEW_LAYOUT(SoADeviceOnlyLayout, soaDO)),
-                  SOA_VIEW_VALUE_LIST(SOA_VIEW_VALUE(soaHD, x),
-                                      SOA_VIEW_VALUE(soaHD, y),
-                                      SOA_VIEW_VALUE(soaHD, z),
-                                      SOA_VIEW_VALUE(soaDO, color),
-                                      SOA_VIEW_VALUE(soaDO, value),
-                                      SOA_VIEW_VALUE(soaDO, py),
-                                      SOA_VIEW_VALUE(soaDO, count),
-                                      SOA_VIEW_VALUE(soaDO, anotherCount),
-                                      SOA_VIEW_VALUE(soaHD, description),
-                                      SOA_VIEW_VALUE(soaHD, someNumber)))
+GENERATE_SOA_LAYOUT(SoAFullDeviceLayoutTemplate,
+                    SOA_COLUMN(double, x),
+                    SOA_COLUMN(double, y),
+                    SOA_COLUMN(double, z),
+                    SOA_COLUMN(uint16_t, color),
+                    SOA_COLUMN(double, value),
+                    SOA_COLUMN(double*, py),
+                    SOA_COLUMN(uint32_t, count),
+                    SOA_COLUMN(uint32_t, anotherCount),
+                    SOA_SCALAR(const char*, description),
+                    SOA_SCALAR(uint32_t, someNumber))
 
-using SoAFullDeviceView =
-    SoAFullDeviceViewTemplate<cms::soa::CacheLineSize::NvidiaGPU, cms::soa::AlignmentEnforcement::enforced>;
+using SoAFullDeviceLayout =
+    SoAFullDeviceLayoutTemplate<cms::soa::CacheLineSize::NvidiaGPU, cms::soa::AlignmentEnforcement::enforced>;
+using SoAFullDeviceView = SoAFullDeviceLayout::View;
+using SoAFullDeviceConstView = SoAFullDeviceLayout::ConstView;
+
+// These SoAs validate that the generating macros do not get confused in the special case where there are
+// no columns and only scalar elements in the SoA.
+GENERATE_SOA_LAYOUT(TestSoALayoutNoColumn, SOA_SCALAR(double, r))
+GENERATE_SOA_LAYOUT(TestSoALayoutNoColumn2, SOA_SCALAR(double, r), SOA_SCALAR(double, r2))
 
 // Eigen cross product kernel (on store)
 __global__ void crossProduct(SoAHostDeviceView soa, const unsigned int numElements) {
@@ -121,6 +126,12 @@ int main(void) {
   cudaCheck(cudaMallocHost(&h_buf, hostDeviceSize));
   SoAHostDeviceLayout h_soahdLayout(h_buf, numElements);
   SoAHostDeviceView h_soahd(h_soahdLayout);
+
+  // Validation of range checking variants initialization
+  SoAHostDeviceRangeCheckingView h_soahdrc(h_soahdLayout);
+  [[maybe_unused]] SoAHostDeviceRangeCheckingView h_soahdrc2 = h_soahdLayout;
+  SoAHostDeviceRangeCheckingView h_soahdrc3{h_soahd};
+  [[maybe_unused]] SoAHostDeviceRangeCheckingView h_soahdrc4 = h_soahd;
   SoAHostDeviceConstView h_soahd_c(h_soahdLayout);
 
   // Alocate buffer, stores and views on the device (single, shared buffer).
@@ -130,7 +141,19 @@ int main(void) {
   SoAHostDeviceLayout d_soahdLayout(d_buf, numElements);
   SoADeviceOnlyLayout d_soadoLayout(d_soahdLayout.metadata().nextByte(), numElements);
   SoAHostDeviceView d_soahdView(d_soahdLayout);
-  SoAFullDeviceView d_soaFullView(d_soahdLayout, d_soadoLayout);
+  SoADeviceOnlyView d_soadoView(d_soadoLayout);
+  const auto d_soahdRecords = d_soahdView.records();
+  const auto d_soadoRecords = d_soadoView.records();
+  SoAFullDeviceView d_soaFullView(d_soahdRecords.x(),
+                                  d_soahdRecords.y(),
+                                  d_soahdRecords.z(),
+                                  d_soadoRecords.color(),
+                                  d_soadoRecords.value(),
+                                  d_soadoRecords.py(),
+                                  d_soadoRecords.count(),
+                                  d_soadoRecords.anotherCount(),
+                                  d_soahdRecords.description(),
+                                  d_soahdRecords.someNumber());
 
   // Assert column alignments
   assert(0 == reinterpret_cast<uintptr_t>(h_soahd.metadata().addressOf_x()) % decltype(h_soahd)::alignment);
@@ -243,29 +266,50 @@ int main(void) {
     }
   }
 
-  // Validation of range checking
-  try {
-    // Get a view like the default, except for range checking
-    SoAHostDeviceLayout::ViewTemplate<SoAHostDeviceView::restrictQualify, cms::soa::RangeChecking::enabled>
-        soa1viewRangeChecking(h_soahdLayout);
-    // This should throw an exception
-    [[maybe_unused]] auto si = soa1viewRangeChecking[soa1viewRangeChecking.metadata().size()];
-    std::cout << "Fail: expected range-check exception (operator[]) not caught on the host." << std::endl;
-    assert(false);
-  } catch (const std::out_of_range&) {
-    std::cout << "Pass: expected range-check exception (operator[]) successfully caught on the host." << std::endl;
+  {
+    // Get a view like the default, except for range checking (direct initialization from layout)
+    SoAHostDeviceRangeCheckingView soa1viewRangeChecking(h_soahdLayout);
+    try {
+      [[maybe_unused]] auto si = soa1viewRangeChecking[soa1viewRangeChecking.metadata().size()];
+      std::cout << "Fail: expected range-check exception (view-level index access) not caught on the host (overflow)."
+                << std::endl;
+      assert(false);
+    } catch (const std::out_of_range&) {
+    }
+    try {
+      [[maybe_unused]] auto si = soa1viewRangeChecking[-1];
+      std::cout << "Fail: expected range-check exception (view-level index access) not caught on the host (underflow)."
+                << std::endl;
+      assert(false);
+    } catch (const std::out_of_range&) {
+    }
+    [[maybe_unused]] auto si = soa1viewRangeChecking[soa1viewRangeChecking.metadata().size() - 1];
+    [[maybe_unused]] auto si2 = soa1viewRangeChecking[0];
+    std::cout << "Pass: expected range-check exceptions (view-level index access) successfully caught on the host "
+                 "(layout initialization)."
+              << std::endl;
   }
 
-  try {
-    // Get a view like the default, except for range checking
-    SoAHostDeviceLayout::ViewTemplate<SoAHostDeviceView::restrictQualify, cms::soa::RangeChecking::enabled>
-        soa1viewRangeChecking(h_soahdLayout);
-    // This should throw an exception
-    [[maybe_unused]] auto si = soa1viewRangeChecking[soa1viewRangeChecking.metadata().size()];
-    std::cout << "Fail: expected range-check exception (view-level index access) not caught on the host." << std::endl;
-    assert(false);
-  } catch (const std::out_of_range&) {
-    std::cout << "Pass: expected range-check exception (view-level index access) successfully caught on the host."
+  {
+    // Validation of view initialized range checking view initialization
+    try {
+      [[maybe_unused]] auto si = h_soahdrc3[h_soahdrc3.metadata().size()];
+      std::cout << "Fail: expected range-check exception (view-level index access) not caught on the host (overflow)."
+                << std::endl;
+      assert(false);
+    } catch (const std::out_of_range&) {
+    }
+    try {
+      [[maybe_unused]] auto si = h_soahdrc3[-1];
+      std::cout << "Fail: expected range-check exception (view-level index access) not caught on the host (underflow)."
+                << std::endl;
+      assert(false);
+    } catch (const std::out_of_range&) {
+    }
+    [[maybe_unused]] auto si = h_soahdrc3[h_soahdrc3.metadata().size() - 1];
+    [[maybe_unused]] auto si2 = h_soahdrc3[0];
+    std::cout << "Pass: expected range-check exceptions (view-level index access) successfully caught on the host "
+                 "(view initialization)."
               << std::endl;
   }
 

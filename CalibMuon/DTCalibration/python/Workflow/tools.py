@@ -1,9 +1,8 @@
-from __future__ import print_function
 import os,sys,imp
 import subprocess
 import logging
 import fnmatch
-import signal
+import select
 
 log = logging.getLogger(__name__)
 
@@ -38,15 +37,13 @@ def listFilesLocal(paths, extension = '.root'):
                 file_paths.append( os.path.join( root, filename ) )
     return file_paths
 
-def haddLocal(localdir,result_file,extension = 'root'):
-    if not os.path.exists( localdir ):
-        raise ValueError("localdir for hadd operation does not exist" )
-
-    files = listFilesLocal([localdir],extension)
+def haddLocal(files,result_file,extension = 'root'):
+    log.info("hadd command: {}".format(" ".join(['hadd','-f', result_file] + files)))
     process = subprocess.Popen( ['hadd','-f', result_file] + files,
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT)
     stdout = process.communicate()[0]
+    log.info(f"hadd output: {stdout}")
     return process.returncode
 
 def loadCmsProcessFile(psetName):
@@ -67,26 +64,14 @@ def prependPaths(process,seqname):
     for path in process.paths:
         getattr(process,path)._seq = getattr(process,seqname)*getattr(process,path)._seq
 
-def stdinWait(text, default, time, timeoutDisplay = None, **kwargs):
-    # taken and adjusted from http://stackoverflow.com/a/25860968
-    signal.signal(signal.SIGALRM, interrupt)
-    signal.alarm(time) # sets timeout
-    global timeout
-    try:
-        inp = raw_input(text)
-        signal.alarm(0)
-        timeout = False
-    except (KeyboardInterrupt):
-        printInterrupt = kwargs.get("printInterrupt", True)
-        if printInterrupt:
-            print("Keyboard interrupt")
-        timeout = True # Do this so you don't mistakenly get input when there is none
-        inp = default
-    except:
-        timeout = True
-        if not timeoutDisplay is None:
-            print(timeoutDisplay)
-        signal.alarm(0)
+
+def stdinWait(prompt_text, default, time, timeoutDisplay = None, **kwargs):
+    print(prompt_text)
+    i, o, e = select.select( [sys.stdin], [], [], 10 )
+
+    if (i):
+        inp = sys.stdin.readline().strip()
+    else:
         inp = default
     return inp
 

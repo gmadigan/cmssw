@@ -141,6 +141,7 @@ namespace lhef {
     int npLO;
     int npNLO;
     std::vector<float> scales;
+    int evtnum = -1;
   };
 
   static void attributesToDom(DOMElement *dom, const Attributes &attributes) {
@@ -215,6 +216,9 @@ namespace lhef {
 
           scales.push_back(scaleval);
         }
+      } else if (name == "event_num") {
+        const char *evtnumstr = XMLSimpleStr(attributes.getValue(XMLString::transcode("num")));
+        sscanf(evtnumstr, "%d", &evtnum);
       }
       xmlEventNodes.push_back(elem);
       return;
@@ -485,7 +489,7 @@ namespace lhef {
           data.str(handler->buffer);
           handler->buffer.clear();
 
-          curRunInfo.reset(new LHERunInfo(data));
+          curRunInfo = std::make_shared<LHERunInfo>(data);
 
           std::for_each(handler->headers.begin(),
                         handler->headers.end(),
@@ -517,7 +521,7 @@ namespace lhef {
           handler->buffer.clear();
 
           std::shared_ptr<LHEEvent> lheevent;
-          lheevent.reset(new LHEEvent(curRunInfo, data));
+          lheevent = std::make_shared<LHEEvent>(curRunInfo, data);
           const XMLHandler::wgt_info &info = handler->weightsinevent;
           for (size_t i = 0; i < info.size(); ++i) {
             double num = -1.0;
@@ -526,6 +530,8 @@ namespace lhef {
           }
           lheevent->setNpLO(handler->npLO);
           lheevent->setNpNLO(handler->npNLO);
+          lheevent->setEvtNum(handler->evtnum);
+          handler->evtnum = -1;
           //fill scales
           if (!handler->scales.empty()) {
             lheevent->setScales(handler->scales);

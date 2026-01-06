@@ -1,6 +1,6 @@
+// -*- C++ -*-
 #ifndef FWCore_Framework_LuminosityBlockProcessingStatus_h
 #define FWCore_Framework_LuminosityBlockProcessingStatus_h
-// -*- C++ -*-
 //
 // Package:     FWCore/Framework
 // Class  :     LuminosityBlockProcessingStatus
@@ -21,17 +21,16 @@
 // system include files
 #include <memory>
 #include <atomic>
-#include <vector>
 
 // user include files
 #include "DataFormats/Provenance/interface/Timestamp.h"
 #include "FWCore/Concurrency/interface/LimitedTaskQueue.h"
 #include "FWCore/Concurrency/interface/WaitingTaskList.h"
-#include "FWCore/Framework/interface/EventSetup.h"
 #include "FWCore/Framework/interface/IOVSyncValue.h"
 
 // forward declarations
 namespace edm {
+  class EventSetupImpl;
 #if !defined(TEST_NO_FWD_DECL)
   class LuminosityBlockPrincipal;
   class LuminosityBlockProcessingStatus;
@@ -39,7 +38,7 @@ namespace edm {
 
   class LuminosityBlockProcessingStatus {
   public:
-    LuminosityBlockProcessingStatus(unsigned int iNStreams) : nStreamsStillProcessingLumi_(iNStreams) {}
+    LuminosityBlockProcessingStatus() = default;
 
     LuminosityBlockProcessingStatus(LuminosityBlockProcessingStatus const&) = delete;
     LuminosityBlockProcessingStatus const& operator=(LuminosityBlockProcessingStatus const&) = delete;
@@ -58,18 +57,17 @@ namespace edm {
     std::shared_ptr<LuminosityBlockPrincipal>& lumiPrincipal() { return lumiPrincipal_; }
     void setLumiPrincipal(std::shared_ptr<LuminosityBlockPrincipal> val) { lumiPrincipal_ = std::move(val); }
 
-    EventSetupImpl const& eventSetupImpl(unsigned subProcessIndex) const {
-      return *eventSetupImpls_.at(subProcessIndex);
-    }
+    EventSetupImpl const& eventSetupImpl() const { return *eventSetupImpl_; }
 
-    std::vector<std::shared_ptr<const EventSetupImpl>>& eventSetupImpls() { return eventSetupImpls_; }
-    std::vector<std::shared_ptr<const EventSetupImpl>> const& eventSetupImpls() const { return eventSetupImpls_; }
+    std::shared_ptr<const EventSetupImpl>& eventSetupImplPtr() { return eventSetupImpl_; }
 
     WaitingTaskList& endIOVWaitingTasks() { return endIOVWaitingTasks_; }
 
     void setGlobalEndRunHolder(WaitingTaskHolder);
     void globalEndRunHolderDoneWaiting() { globalEndRunHolder_.doneWaiting(std::exception_ptr{}); }
 
+    bool shouldStreamStartLumi();
+    void noMoreEventsInLumi();
     bool streamFinishedLumi() { return 0 == (--nStreamsStillProcessingLumi_); }
 
     //These should only be called while in the InputSource's task queue
@@ -87,8 +85,8 @@ namespace edm {
     EventProcessingState eventProcessingState() const { return eventProcessingState_; }
     void setEventProcessingState(EventProcessingState val) { eventProcessingState_ = val; }
 
-    bool haveStartedNextLumiOrEndedRun() const { return startedNextLumiOrEndedRun_; }
-    void startNextLumiOrEndRun() { startedNextLumiOrEndedRun_ = true; }
+    bool haveStartedNextLumiOrEndedRun() const { return startedNextLumiOrEndedRun_.load(); }
+    void startNextLumiOrEndRun() { startedNextLumiOrEndedRun_.store(true); }
 
     bool didGlobalBeginSucceed() const { return globalBeginSucceeded_; }
     void globalBeginDidSucceed() { globalBeginSucceeded_ = true; }
@@ -100,14 +98,17 @@ namespace edm {
     // ---------- member data --------------------------------
     LimitedTaskQueue::Resumer globalLumiQueueResumer_;
     std::shared_ptr<LuminosityBlockPrincipal> lumiPrincipal_;
-    std::vector<std::shared_ptr<const EventSetupImpl>> eventSetupImpls_;
+    std::shared_ptr<const EventSetupImpl> eventSetupImpl_;
     WaitingTaskList endIOVWaitingTasks_;
     edm::WaitingTaskHolder globalEndRunHolder_;
-    std::atomic<unsigned int> nStreamsStillProcessingLumi_{0};  //read/write as streams finish lumi so must be atomic
     edm::Timestamp endTime_{};
-    std::atomic<char> endTimeSetStatus_{0};
+    CMS_THREAD_GUARD(state_) unsigned int nStreamsProcessingLumi_ { 0 };
+    std::atomic<unsigned int> nStreamsStillProcessingLumi_{0};
+    enum class State { kRunning, kUpdating, kNoMoreEvents };
+    std::atomic<State> state_{State::kRunning};
     EventProcessingState eventProcessingState_{EventProcessingState::kProcessing};
-    bool startedNextLumiOrEndedRun_{false};  //read/write in m_sourceQueue
+    std::atomic<char> endTimeSetStatus_{0};
+    std::atomic<bool> startedNextLumiOrEndedRun_{false};
     bool globalBeginSucceeded_{false};
     bool cleaningUpAfterException_{false};
   };

@@ -43,6 +43,7 @@
 #include "FWCore/Framework/interface/Frameworkfwd.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
+#include "FWCore/Utilities/interface/Exception.h"
 #include "Geometry/CommonDetUnit/interface/GeomDet.h"
 #include "Geometry/CommonDetUnit/interface/GeomDetType.h"
 #include "Geometry/CommonDetUnit/interface/GluedGeomDet.h"
@@ -81,7 +82,8 @@ HitEff::HitEff(const edm::ParameterSet& conf)
       trajTrackAsso_token_(consumes<TrajTrackAssociationCollection>(conf.getParameter<edm::InputTag>("trajectories"))),
       clusters_token_(
           consumes<edmNew::DetSetVector<SiStripCluster> >(conf.getParameter<edm::InputTag>("siStripClusters"))),
-      digis_token_(consumes<DetIdCollection>(conf.getParameter<edm::InputTag>("siStripDigis"))),
+      digisCol_token_(consumes(conf.getParameter<edm::InputTag>("siStripDigis"))),
+      digisVec_token_(consumes(conf.getParameter<edm::InputTag>("siStripDigis"))),
       trackerEvent_token_(consumes<MeasurementTrackerEvent>(conf.getParameter<edm::InputTag>("trackerEvent"))),
       topoToken_(esConsumes()),
       geomToken_(esConsumes()),
@@ -247,9 +249,19 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
   const MagneticField* magField_ = &es.getData(magFieldToken_);
 
   // get the list of module IDs with FED-detected errors
-  edm::Handle<DetIdCollection> fedErrorIds;
-  //e.getByLabel("siStripDigis", fedErrorIds );
-  e.getByToken(digis_token_, fedErrorIds);
+  //  - In Aug-2023, the data format was changed from DetIdCollection to DetIdVector.
+  //  - To provide some level of backward-compatibility,
+  //    the plugin checks for both types giving preference to the new format.
+  //  - If only the old format is available, the collection is
+  //    converted to the new format, then used downstream.
+  auto const& fedErrorIdsCol_h = e.getHandle(digisCol_token_);
+  auto const& fedErrorIdsVec_h = e.getHandle(digisVec_token_);
+  if (not fedErrorIdsCol_h.isValid() and not fedErrorIdsVec_h.isValid()) {
+    throw cms::Exception("InvalidProductSiStripDetIdsWithFEDErrors")
+        << "no valid product for SiStrip DetIds with FED errors (see parameter \"siStripDigis\"), "
+           "neither for new format (DetIdVector) nor old format (DetIdCollection)";
+  }
+  auto const& fedErrorIds = fedErrorIdsVec_h.isValid() ? *fedErrorIdsVec_h : fedErrorIdsCol_h->as_vector();
 
   edm::ESHandle<MeasurementTracker> measurementTrackerHandle = es.getHandle(measurementTkToken_);
 
@@ -384,6 +396,7 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
         unsigned int iidd = theHit->geographicalId().rawId();
         int layer = ::checkLayer(iidd, tTopo);
         int missedLayer = (layer + 1);
+        int previousMissedLayer = (layer + 2);
         int diffPreviousLayer = (layer - previous_layer);
         if (doMissingHitsRecovery_) {
           //Layers from TIB + TOB
@@ -413,7 +426,26 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
             missHitPerLayer[14] += 1;
             hasMissingHits = true;
           }
+
+          //####### Consecutive missing hits case #######
+
+          //##### Layers from TIB + TOB
+          if (diffPreviousLayer == -3 && missedLayer > k_LayersStart && missedLayer < k_LayersAtTOBEnd &&
+              previousMissedLayer > k_LayersStart && previousMissedLayer < k_LayersAtTOBEnd) {
+            missHitPerLayer[missedLayer] += 1;
+            missHitPerLayer[previousMissedLayer] += 1;
+            hasMissingHits = true;
+          }
+
+          //##### Layers from TEC
+          else if (diffPreviousLayer == -3 && missedLayer > k_LayersAtTIDEnd && missedLayer <= k_LayersAtTECEnd &&
+                   previousMissedLayer > k_LayersAtTIDEnd && previousMissedLayer <= k_LayersAtTECEnd) {
+            missHitPerLayer[missedLayer] += 1;
+            missHitPerLayer[previousMissedLayer] += 1;
+            hasMissingHits = true;
+          }
         }
+
         if (theHit->getType() == TrackingRecHit::Type::missing)
           hasMissingHits = true;
 
@@ -431,7 +463,7 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
         LogDebug("SiStripHitEfficiency:HitEff") << "theInHit is valid = " << theInHit->isValid() << endl;
 
         unsigned int iidd = theInHit->geographicalId().rawId();
-
+        bool foundConsMissingHits = false;
         unsigned int TKlayers = ::checkLayer(iidd, tTopo);
         LogDebug("SiStripHitEfficiency:HitEff") << "TKlayer from trajectory: " << TKlayers << "  from module = " << iidd
                                                 << "   matched/stereo/rphi = " << ((iidd & 0x3) == 0) << "/"
@@ -484,8 +516,9 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
         }
         bool missingHitAdded = false;
 
-        vector<TrajectoryMeasurement> tmpTmeas;
+        vector<TrajectoryMeasurement> tmpTmeas, prev_tmpTmeas;
         unsigned int misLayer = TKlayers + 1;
+        unsigned int previousMisLayer = TKlayers + 2;
         //Use bool doMissingHitsRecovery to add possible missing hits based on actual/previous hit
         if (doMissingHitsRecovery_) {
           if (int(TKlayers) - int(prev_TKlayers) == -2) {
@@ -580,7 +613,55 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
             }
           }
 
-          if (!tmpTmeas.empty()) {
+          //Test for two consecutive missing hits
+          if (int(TKlayers) - int(prev_TKlayers) == -3) {
+            foundConsMissingHits = true;
+            const DetLayer* detlayer = itm->layer();
+            const LayerMeasurements layerMeasurements{*measurementTrackerHandle, *measurementTrackerEvent};
+            const TrajectoryStateOnSurface tsos = itm->updatedState();
+            std::vector<DetLayer::DetWithState> compatDets = detlayer->compatibleDets(tsos, *thePropagator, *estimator);
+
+            if (misLayer > k_LayersStart && misLayer <= k_LayersAtTOBEnd && previousMisLayer > k_LayersStart &&
+                previousMisLayer <= k_LayersAtTOBEnd) {  //Barrel case
+              std::vector<BarrelDetLayer const*> barrelTIBLayers =
+                  measurementTrackerHandle->geometricSearchTracker()->tibLayers();
+              std::vector<BarrelDetLayer const*> barrelTOBLayers =
+                  measurementTrackerHandle->geometricSearchTracker()->tobLayers();
+              if (misLayer > k_LayersStart && misLayer < k_LayersAtTIBEnd) {
+                const DetLayer* tibLayer = barrelTIBLayers[misLayer - k_LayersStart - 1];
+                const DetLayer* prevTibLayer = barrelTIBLayers[previousMisLayer - k_LayersStart - 1];
+
+                tmpTmeas = layerMeasurements.measurements(*tibLayer, tsos, *thePropagator, *estimator);
+                prev_tmpTmeas = layerMeasurements.measurements(*prevTibLayer, tsos, *thePropagator, *estimator);
+              } else if (misLayer > k_LayersAtTIBEnd && misLayer < k_LayersAtTOBEnd) {
+                const DetLayer* tobLayer = barrelTOBLayers[misLayer - k_LayersAtTIBEnd - 1];
+                const DetLayer* prevTobLayer = barrelTOBLayers[previousMisLayer - k_LayersAtTIBEnd - 1];
+                tmpTmeas = layerMeasurements.measurements(*tobLayer, tsos, *thePropagator, *estimator);
+                prev_tmpTmeas = layerMeasurements.measurements(*prevTobLayer, tsos, *thePropagator, *estimator);
+              }
+            } else if (misLayer > k_LayersAtTIDEnd && misLayer < k_LayersAtTECEnd &&
+                       previousMisLayer > k_LayersAtTIDEnd && previousMisLayer < k_LayersAtTECEnd) {  //TEC
+              std::vector<ForwardDetLayer const*> negTECLayers =
+                  measurementTrackerHandle->geometricSearchTracker()->negTecLayers();
+              std::vector<ForwardDetLayer const*> posTECLayers =
+                  measurementTrackerHandle->geometricSearchTracker()->posTecLayers();
+
+              const DetLayer* tecLayerneg = negTECLayers[misLayer - k_LayersAtTIDEnd - 1];
+              const DetLayer* prevTecLayerneg = negTECLayers[previousMisLayer - k_LayersAtTIDEnd - 1];
+
+              const DetLayer* tecLayerpos = posTECLayers[misLayer - k_LayersAtTIDEnd - 1];
+              const DetLayer* prevTecLayerpos = posTECLayers[previousMisLayer - k_LayersAtTIDEnd - 1];
+
+              if (tTopo->tecSide(iidd) == 1) {
+                tmpTmeas = layerMeasurements.measurements(*tecLayerneg, tsos, *thePropagator, *estimator);
+                prev_tmpTmeas = layerMeasurements.measurements(*prevTecLayerneg, tsos, *thePropagator, *estimator);
+              } else if (tTopo->tecSide(iidd) == 2) {
+                tmpTmeas = layerMeasurements.measurements(*tecLayerpos, tsos, *thePropagator, *estimator);
+                prev_tmpTmeas = layerMeasurements.measurements(*prevTecLayerpos, tsos, *thePropagator, *estimator);
+              }
+            }
+          }
+          if (!tmpTmeas.empty() && !foundConsMissingHits) {
             TrajectoryMeasurement TM_tmp(tmpTmeas.back());
             unsigned int iidd_tmp = TM_tmp.recHit()->geographicalId().rawId();
             if (iidd_tmp != 0) {
@@ -594,6 +675,59 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
                 TMs.push_back(TrajectoryAtInvalidHit(TM_tmp, tTopo, tkgeom, propagator));
               missingHitAdded = true;
               hitRecoveryCounters[misLayer] += 1;
+            }
+          }
+
+          if (!tmpTmeas.empty() && !prev_tmpTmeas.empty() &&
+              foundConsMissingHits) {  //Found two consecutive missing hits
+            TrajectoryMeasurement TM_tmp1(tmpTmeas.back());
+            TrajectoryMeasurement TM_tmp2(prev_tmpTmeas.back());
+            //Inner and outer hits module IDs
+            unsigned int modIdInner = TM_tmp1.recHit()->geographicalId().rawId();
+            unsigned int modIdOuter = TM_tmp2.recHit()->geographicalId().rawId();
+            bool innerModInactive = false, outerModInactive = false;
+            for (const auto& tm : tmpTmeas) {  //Check if inner module is inactive
+              unsigned int tmModId = tm.recHit()->geographicalId().rawId();
+              if (tmModId == modIdInner && tm.recHit()->getType() == 2) {
+                innerModInactive = true;
+                break;
+              }
+            }
+            for (const auto& tm : prev_tmpTmeas) {  //Check if outer module is inactive
+              unsigned int tmModId = tm.recHit()->geographicalId().rawId();
+              if (tmModId == modIdOuter && tm.recHit()->getType() == 2) {
+                outerModInactive = true;
+                break;  //Found the inactive module
+              }
+            }
+
+            if (outerModInactive) {  //If outer missing hit is in inactive module, recover the inner one
+              if (modIdInner != 0) {
+                LogDebug("SiStripHitEfficiency:HitEff") << " hit actually being added to TM vector";
+                if ((!useAllHitsFromTracksWithMissingHits_ || (!useFirstMeas_ && isFirstMeas)))
+                  TMs.clear();
+                if (::isDoubleSided(modIdInner, tTopo)) {
+                  TMs.push_back(TrajectoryAtInvalidHit(TM_tmp1, tTopo, tkgeom, propagator, 1));
+                  TMs.push_back(TrajectoryAtInvalidHit(TM_tmp1, tTopo, tkgeom, propagator, 2));
+                } else
+                  TMs.push_back(TrajectoryAtInvalidHit(TM_tmp1, tTopo, tkgeom, propagator));
+                missingHitAdded = true;
+                hitRecoveryCounters[misLayer] += 1;
+              }
+            }
+            if (innerModInactive) {  //If inner missing hit is in inactive module, recover the outer one
+              if (modIdOuter != 0) {
+                LogDebug("SiStripHitEfficiency:HitEff") << " hit actually being added to TM vector";
+                if ((!useAllHitsFromTracksWithMissingHits_ || (!useFirstMeas_ && isFirstMeas)))
+                  TMs.clear();
+                if (::isDoubleSided(modIdOuter, tTopo)) {
+                  TMs.push_back(TrajectoryAtInvalidHit(TM_tmp2, tTopo, tkgeom, propagator, 1));
+                  TMs.push_back(TrajectoryAtInvalidHit(TM_tmp2, tTopo, tkgeom, propagator, 2));
+                } else
+                  TMs.push_back(TrajectoryAtInvalidHit(TM_tmp2, tTopo, tkgeom, propagator));
+                missingHitAdded = true;
+                hitRecoveryCounters[previousMisLayer] += 1;
+              }
             }
           }
         }
@@ -976,8 +1110,8 @@ void HitEff::analyze(const edm::Event& e, const edm::EventSetup& es) {
               }
 
               //check for FED-detected errors and include those in SiStripQualBad
-              for (unsigned int ii = 0; ii < fedErrorIds->size(); ii++) {
-                if (iidd == (*fedErrorIds)[ii].rawId())
+              for (unsigned int ii = 0; ii < fedErrorIds.size(); ii++) {
+                if (iidd == fedErrorIds[ii].rawId())
                   SiStripQualBad = 1;
               }
 

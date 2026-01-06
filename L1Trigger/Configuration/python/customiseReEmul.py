@@ -1,8 +1,8 @@
-from __future__ import print_function
-
 import FWCore.ParameterSet.Config as cms
+
 from Configuration.Eras.Modifier_stage2L1Trigger_cff import stage2L1Trigger
 from Configuration.Eras.Modifier_stage2L1Trigger_2017_cff import stage2L1Trigger_2017
+from Configuration.Eras.Modifier_stage2L1Trigger_2021_cff import stage2L1Trigger_2021
 from Configuration.Eras.Modifier_run3_GEM_cff import run3_GEM
 
 def L1TCaloStage2ParamsForHW(process):
@@ -37,7 +37,6 @@ def L1TEventSetupForHF1x1TPs(process):
     process.es_pool_hf1x1 = cms.ESSource(
         "PoolDBESSource",
         #process.CondDBSetup,
-        timetype = cms.string('runnumber'),
         toGet = cms.VPSet(
             cms.PSet(record = cms.string("HcalLutMetadataRcd"),
                      tag = cms.string("HcalLutMetadata_HFTP_1x1")
@@ -47,7 +46,6 @@ def L1TEventSetupForHF1x1TPs(process):
                      )
             ),
         connect = cms.string('frontier://FrontierProd/CMS_CONDITIONS'),
-        authenticationMethod = cms.untracked.uint32(0)
         )
     process.es_prefer_es_pool_hf1x1 = cms.ESPrefer("PoolDBESSource", "es_pool_hf1x1")    
     return process
@@ -100,9 +98,10 @@ def L1TReEmulFromRAW2015(process):
     (~stage2L1Trigger).toModify(process.simRpcTriggerDigis, label = 'muonRPCDigis')
     (~stage2L1Trigger).toModify(process.simRpcTechTrigDigis, RPCDigiLabel  = 'muonRPCDigis')
 
-    process.L1TReEmulPath = cms.Path(process.L1TReEmul)
-    process.schedule.append(process.L1TReEmulPath)
-
+    if not hasattr(process, 'L1TReEmulPath'):
+        process.L1TReEmulPath = cms.Path(process.L1TReEmul)
+        process.schedule.append(process.L1TReEmulPath)
+    
     print("# L1TReEmul sequence:  ")
     print("# {0}".format(process.L1TReEmul))
     print("# {0}".format(process.schedule))
@@ -180,13 +179,14 @@ def L1TReEmulFromRAW2016(process):
     )
     (~stage2L1Trigger).toModify(process.simRpcTriggerDigis, label = 'muonRPCDigis')
 
-    process.L1TReEmulPath = cms.Path(process.L1TReEmul)    
-    process.schedule.append(process.L1TReEmulPath)
+    if not hasattr(process, 'L1TReEmulPath'):
+        process.L1TReEmulPath = cms.Path(process.L1TReEmul)    
+        process.schedule.append(process.L1TReEmulPath)
+
     return process 
 
 def L1TReEmulFromRAW(process):
     L1TReEmulFromRAW2016(process)
-    
 
     stage2L1Trigger_2017.toModify(process.simOmtfDigis,
         srcRPC   = 'omtfStage2Digis',
@@ -224,6 +224,10 @@ def L1TReEmulFromRAW(process):
         DTDigi_Theta_Source = 'bmtfDigis'
     )
 
+    stage2L1Trigger_2021.toModify(process.l1tZDCEtSums,
+        hcalTPDigis = 'hcalDigis'
+    )
+
     print("# L1TReEmul sequence:  ")
     print("# {0}".format(process.L1TReEmul))
     print("# {0}".format(process.schedule))
@@ -246,9 +250,10 @@ def L1TReEmulFromNANO(process):
         TauInputTag = "hltGtStage2Digis:Tau",
         JetInputTag = "hltGtStage2Digis:Jet"
     )
-        
-    process.L1TReEmulPath = cms.Path(process.L1TReEmul)    
-    process.schedule.append(process.L1TReEmulPath)
+    
+    if not hasattr(process, 'L1TReEmulPath'):
+        process.L1TReEmulPath = cms.Path(process.L1TReEmul)    
+        process.schedule.append(process.L1TReEmulPath)
 
     print ("# L1TReEmul sequence:  ")
     print ("# {0}".format(process.L1TReEmul))
@@ -260,8 +265,10 @@ def L1TReEmulFromRAWCalo(process):
     process.L1TReEmul = cms.Sequence(process.SimL1CaloEmulator)
     process.simCaloStage2Layer1Digis.ecalToken = cms.InputTag('ecalDigis:EcalTriggerPrimitives')
     process.simCaloStage2Layer1Digis.hcalToken = cms.InputTag('hcalDigis:')
-    process.L1TReEmulPath = cms.Path(process.L1TReEmul)
-    process.schedule.append(process.L1TReEmulPath)
+    
+    if not hasattr(process, 'L1TReEmulPath'):
+        process.L1TReEmulPath = cms.Path(process.L1TReEmul)
+        process.schedule.append(process.L1TReEmulPath)
 
     print ("# L1TReEmul sequence:  ")
     print ("# {0}".format(process.L1TReEmul))
@@ -271,8 +278,9 @@ def L1TReEmulFromRAWCalo(process):
 def L1TReEmulFromRAWCaloSimTP(process):
     process.load('L1Trigger.Configuration.SimL1CaloEmulator_cff')
     process.L1TReEmul = cms.Sequence(process.SimL1CaloEmulator)
-    process.L1TReEmulPath = cms.Path(process.L1TReEmul)
-    process.schedule.append(process.L1TReEmulPath)
+    if not hasattr(process, 'L1TReEmulPath'):
+        process.L1TReEmulPath = cms.Path(process.L1TReEmul)
+        process.schedule.append(process.L1TReEmulPath)
 
     print ("# L1TReEmul sequence:  ")
     print ("# {0}".format(process.L1TReEmul))
@@ -496,8 +504,9 @@ def L1TReEmulFromRAWLegacyMuon(process):
 
     process.L1TReEmul = cms.Sequence( process.L1TReEmul + process.SimL1TechnicalTriggers + process.SimL1TGlobal )
 
-    process.L1TReEmulPath = cms.Path(process.L1TReEmul)    
-    process.schedule.append(process.L1TReEmulPath)
+    if not hasattr(process, 'L1TReEmulPath'):
+        process.L1TReEmulPath = cms.Path(process.L1TReEmul)    
+        process.schedule.append(process.L1TReEmulPath)
     print("# L1TReEmul sequence:  ")
     print("# {0}".format(process.L1TReEmul))
     print("# {0}".format(process.schedule))

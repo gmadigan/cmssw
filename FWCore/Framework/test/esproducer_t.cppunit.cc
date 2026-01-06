@@ -24,8 +24,11 @@
 #include "FWCore/Framework/interface/ESHandle.h"
 #include "FWCore/Framework/interface/ESProducts.h"
 #include "FWCore/Framework/interface/ESRecordsToProductResolverIndices.h"
+#include "FWCore/Framework/interface/ESModuleProducesInfo.h"
+#include "FWCore/Framework/interface/ESModuleConsumesMinimalInfo.h"
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
 #include "FWCore/ServiceRegistry/interface/ActivityRegistry.h"
+#include "FWCore/Utilities/interface/ESProductTag.h"
 #include "FWCore/Utilities/interface/do_nothing_deleter.h"
 #include "FWCore/Utilities/interface/Exception.h"
 #include "FWCore/Concurrency/interface/ThreadsController.h"
@@ -53,14 +56,17 @@ namespace {
   struct DummyDataConsumerBase : public edm::EDConsumerBase {
     void prefetch(edm::EventSetupImpl const& iImpl) const {
       auto const& recs = this->esGetTokenRecordIndicesVector(edm::Transition::Event);
-      auto const& proxies = this->esGetTokenIndicesVector(edm::Transition::Event);
-      for (size_t i = 0; i != proxies.size(); ++i) {
+      auto const& resolvers = this->esGetTokenIndicesVector(edm::Transition::Event);
+      for (size_t i = 0; i != resolvers.size(); ++i) {
         auto rec = iImpl.findImpl(recs[i]);
         if (rec) {
           oneapi::tbb::task_group group;
           edm::FinalWaitingTask waitTask{group};
-          rec->prefetchAsync(
-              edm::WaitingTaskHolder(group, &waitTask), proxies[i], &iImpl, edm::ServiceToken{}, edm::ESParentContext{});
+          rec->prefetchAsync(edm::WaitingTaskHolder(group, &waitTask),
+                             resolvers[i],
+                             &iImpl,
+                             edm::ServiceToken{},
+                             edm::ESParentContext{});
           waitTask.wait();
         }
       }
@@ -89,10 +95,16 @@ class testEsproducer : public CppUnit::TestFixture {
   CPPUNIT_TEST(getFromTest);
   CPPUNIT_TEST(getFromLambdaTest);
   CPPUNIT_TEST(getfromShareTest);
+  CPPUNIT_TEST(getfromShareTestNull);
   CPPUNIT_TEST(getfromUniqueTest);
+  CPPUNIT_TEST(getfromUniqueTestNull);
   CPPUNIT_TEST(getfromOptionalTest);
+  CPPUNIT_TEST(getfromOptionalTestNull);
   CPPUNIT_TEST(decoratorTest);
   CPPUNIT_TEST(dependsOnTest);
+  CPPUNIT_TEST(consumesTest);
+  CPPUNIT_TEST(mayConsumesTest);
+  CPPUNIT_TEST(producesTest);
   CPPUNIT_TEST(labelTest);
   CPPUNIT_TEST_EXCEPTION(failMultipleRegistration, cms::Exception);
   CPPUNIT_TEST(forceCacheClearTest);
@@ -108,10 +120,16 @@ public:
   void getFromTest();
   void getFromLambdaTest();
   void getfromShareTest();
+  void getfromShareTestNull();
   void getfromUniqueTest();
+  void getfromUniqueTestNull();
   void getfromOptionalTest();
+  void getfromOptionalTestNull();
   void decoratorTest();
   void dependsOnTest();
+  void consumesTest();
+  void mayConsumesTest();
+  void producesTest();
   void labelTest();
   void failMultipleRegistration();
   void forceCacheClearTest();
@@ -144,14 +162,19 @@ private:
 
   class OptionalProducer : public ESProducer {
   public:
-    OptionalProducer() { setWhatProduced(this); }
+    OptionalProducer(bool produce = true) : produce_(produce) { setWhatProduced(this); }
     std::optional<DummyData> produce(const DummyRecord& /*iRecord*/) {
       ++data_.value_;
-      return data_;
+      if (produce_) {
+        return data_;
+      } else {
+        return {};
+      }
     }
 
   private:
     DummyData data_{0};
+    const bool produce_;
   };
 
   class MultiRegisterProducer : public ESProducer {
@@ -170,26 +193,36 @@ private:
 
   class ShareProducer : public ESProducer {
   public:
-    ShareProducer() { setWhatProduced(this); }
+    ShareProducer(bool produce = true) : produce_(produce) { setWhatProduced(this); }
     std::shared_ptr<DummyData> produce(const DummyRecord& /*iRecord*/) {
       ++ptr_->value_;
-      return ptr_;
+      if (produce_) {
+        return ptr_;
+      } else {
+        return nullptr;
+      }
     }
 
   private:
     std::shared_ptr<DummyData> ptr_{std::make_shared<DummyData>(0)};
+    const bool produce_;
   };
 
   class UniqueProducer : public ESProducer {
   public:
-    UniqueProducer() { setWhatProduced(this); }
+    UniqueProducer(bool produce = true) : produce_(produce) { setWhatProduced(this); }
     std::unique_ptr<DummyData> produce(const DummyRecord&) {
       ++data_.value_;
-      return std::make_unique<DummyData>(data_);
+      if (produce_) {
+        return std::make_unique<DummyData>(data_);
+      } else {
+        return nullptr;
+      }
     }
 
   private:
     DummyData data_;
+    const bool produce_;
   };
 
   class LabelledProducer : public ESProducer {
@@ -243,10 +276,6 @@ void testEsproducer::getFromTest() {
   edm::ParameterSet pset = createDummyPset();
   EventSetupProvider& provider = *controller.makeProvider(pset, &activityRegistry);
 
-  // This manner of adding directly to the EventSetupProvider should work OK in tests
-  // unless there are multiple EventSetupProviders (the case with SubProcesses).
-  // Then there would be addition work to do to get things setup properly for the
-  // functions that check for module sharing between EventSetupProviders.
   provider.add(std::make_shared<Test1Producer>());
 
   auto pFinder = std::make_shared<DummyFinder>();
@@ -327,6 +356,34 @@ void testEsproducer::getfromShareTest() {
   }
 }
 
+void testEsproducer::getfromShareTestNull() {
+  SynchronousEventSetupsController controller;
+  edm::ParameterSet pset = createDummyPset();
+  EventSetupProvider& provider = *controller.makeProvider(pset, &activityRegistry);
+
+  std::shared_ptr<ESProductResolverProvider> pResolverProv = std::make_shared<ShareProducer>(false);
+  provider.add(pResolverProv);
+
+  auto pFinder = std::make_shared<DummyFinder>();
+  provider.add(std::shared_ptr<EventSetupRecordIntervalFinder>(pFinder));
+
+  edm::ESParentContext parentC;
+  for (int iTime = 1; iTime != 6; ++iTime) {
+    const edm::Timestamp time(iTime);
+    pFinder->setInterval(edm::ValidityInterval(edm::IOVSyncValue(time), edm::IOVSyncValue(time)));
+    controller.eventSetupForInstance(edm::IOVSyncValue(time));
+    DummyDataConsumer<DummyRecord> consumer;
+    consumer.updateLookup(provider.recordsToResolverIndices());
+    consumer.prefetch(provider.eventSetupImpl());
+    const edm::EventSetup eventSetup(provider.eventSetupImpl(),
+                                     static_cast<unsigned int>(edm::Transition::Event),
+                                     consumer.esGetTokenIndices(edm::Transition::Event),
+                                     parentC);
+    CPPUNIT_ASSERT_THROW(eventSetup.getHandle(consumer.m_token), cms::Exception);
+    CPPUNIT_ASSERT_THROW(eventSetup.getData(consumer.m_token), cms::Exception);
+  }
+}
+
 void testEsproducer::getfromUniqueTest() {
   SynchronousEventSetupsController controller;
   edm::ParameterSet pset = createDummyPset();
@@ -356,6 +413,34 @@ void testEsproducer::getfromUniqueTest() {
   }
 }
 
+void testEsproducer::getfromUniqueTestNull() {
+  SynchronousEventSetupsController controller;
+  edm::ParameterSet pset = createDummyPset();
+  EventSetupProvider& provider = *controller.makeProvider(pset, &activityRegistry);
+
+  std::shared_ptr<ESProductResolverProvider> pResolverProv = std::make_shared<UniqueProducer>(false);
+  provider.add(pResolverProv);
+
+  auto pFinder = std::make_shared<DummyFinder>();
+  provider.add(std::shared_ptr<EventSetupRecordIntervalFinder>(pFinder));
+
+  edm::ESParentContext parentC;
+  for (int iTime = 1; iTime != 6; ++iTime) {
+    const edm::Timestamp time(iTime);
+    pFinder->setInterval(edm::ValidityInterval(edm::IOVSyncValue(time), edm::IOVSyncValue(time)));
+    controller.eventSetupForInstance(edm::IOVSyncValue(time));
+    DummyDataConsumer<DummyRecord> consumer;
+    consumer.updateLookup(provider.recordsToResolverIndices());
+    consumer.prefetch(provider.eventSetupImpl());
+    const edm::EventSetup eventSetup(provider.eventSetupImpl(),
+                                     static_cast<unsigned int>(edm::Transition::Event),
+                                     consumer.esGetTokenIndices(edm::Transition::Event),
+                                     parentC);
+    CPPUNIT_ASSERT_THROW(eventSetup.getHandle(consumer.m_token), cms::Exception);
+    CPPUNIT_ASSERT_THROW(eventSetup.getData(consumer.m_token), cms::Exception);
+  }
+}
+
 void testEsproducer::getfromOptionalTest() {
   SynchronousEventSetupsController controller;
   edm::ParameterSet pset = createDummyPset();
@@ -381,6 +466,33 @@ void testEsproducer::getfromOptionalTest() {
     edm::ESHandle<DummyData> pDummy = eventSetup.getHandle(consumer.m_token);
     CPPUNIT_ASSERT(0 != pDummy.product());
     CPPUNIT_ASSERT(iTime == pDummy->value_);
+  }
+}
+
+void testEsproducer::getfromOptionalTestNull() {
+  SynchronousEventSetupsController controller;
+  edm::ParameterSet pset = createDummyPset();
+  EventSetupProvider& provider = *controller.makeProvider(pset, &activityRegistry);
+
+  provider.add(std::make_shared<OptionalProducer>(false));
+
+  auto pFinder = std::make_shared<DummyFinder>();
+  provider.add(std::shared_ptr<EventSetupRecordIntervalFinder>(pFinder));
+
+  edm::ESParentContext parentC;
+  for (int iTime = 1; iTime != 6; ++iTime) {
+    const edm::Timestamp time(iTime);
+    pFinder->setInterval(edm::ValidityInterval(edm::IOVSyncValue(time), edm::IOVSyncValue(time)));
+    controller.eventSetupForInstance(edm::IOVSyncValue(time));
+    DummyDataConsumer<DummyRecord> consumer;
+    consumer.updateLookup(provider.recordsToResolverIndices());
+    consumer.prefetch(provider.eventSetupImpl());
+    const edm::EventSetup eventSetup(provider.eventSetupImpl(),
+                                     static_cast<unsigned int>(edm::Transition::Event),
+                                     consumer.esGetTokenIndices(edm::Transition::Event),
+                                     parentC);
+    CPPUNIT_ASSERT_THROW(eventSetup.getHandle(consumer.m_token), cms::Exception);
+    CPPUNIT_ASSERT_THROW(eventSetup.getData(consumer.m_token), cms::Exception);
   }
 }
 
@@ -529,6 +641,113 @@ void testEsproducer::dependsOnTest() {
   }
 }
 
+namespace {
+  class ConsumesProducer : public ESProducer {
+  public:
+    ConsumesProducer() { setWhatProduced(this).consumesFrom<DummyData, DummyRecord>(); }
+    std::shared_ptr<DummyData> produce(const DepRecord& /*iRecord*/) { return ptr_; }
+
+  private:
+    std::shared_ptr<DummyData> ptr_{std::make_shared<DummyData>(0)};
+  };
+
+  class SetMayConsumeProducer : public ESProducer {
+  public:
+    SetMayConsumeProducer() {
+      auto cc = setWhatProduced(this, "produced");
+      cc.setMayConsume(
+          token_,
+          [](auto& get, edm::ESTransientHandle<edm::eventsetup::test::DummyData> const& handle) {
+            return get.nothing();
+          },
+          edm::ESProductTag<edm::eventsetup::test::DummyData, DummyRecord>("", ""));
+      extraToken_ = cc.consumes();
+    }
+    std::unique_ptr<edm::eventsetup::test::DummyData> produce(const DepRecord& iRecord) {
+      return std::unique_ptr<edm::eventsetup::test::DummyData>();
+    }
+
+  private:
+    edm::ESGetToken<edm::eventsetup::test::DummyData, DummyRecord> token_;
+    edm::ESGetToken<edm::eventsetup::test::DummyData, DepRecord> extraToken_;
+  };
+
+}  // namespace
+void testEsproducer::consumesTest() {
+  ConsumesProducer prod;
+
+  auto const& consumes = prod.esModuleConsumesMinimalInfos();
+  CPPUNIT_ASSERT(consumes.size() == 1);
+
+  auto const& consumesInfo = consumes[0];
+  CPPUNIT_ASSERT(consumesInfo.recordForDataKey_ == EventSetupRecordKey::makeKey<DummyRecord>());
+  CPPUNIT_ASSERT(consumesInfo.dataKey_.type() == edm::eventsetup::DataKey::makeTypeTag<DummyData>());
+  CPPUNIT_ASSERT(consumesInfo.dataKey_.name() == "");
+  CPPUNIT_ASSERT(consumesInfo.componentLabel_.empty());
+  CPPUNIT_ASSERT(consumesInfo.produceMethodID_ == 0);
+}
+
+void testEsproducer::mayConsumesTest() {
+  SetMayConsumeProducer prod;
+
+  auto const& consumes = prod.esModuleConsumesMinimalInfos();
+  CPPUNIT_ASSERT(consumes.size() == 3);
+  {
+    auto const& consumesInfo = consumes[0];
+    CPPUNIT_ASSERT(consumesInfo.recordForDataKey_ == EventSetupRecordKey::makeKey<DummyRecord>());
+    CPPUNIT_ASSERT(consumesInfo.dataKey_.type() == edm::eventsetup::DataKey::makeTypeTag<DummyData>());
+    CPPUNIT_ASSERT(consumesInfo.dataKey_.name() == "");
+    CPPUNIT_ASSERT(consumesInfo.componentLabel_.empty());
+    CPPUNIT_ASSERT(consumesInfo.produceMethodID_ == 0);
+  }
+  {
+    auto const& consumesInfo = consumes[1];
+    CPPUNIT_ASSERT(consumesInfo.recordForDataKey_ == EventSetupRecordKey::makeKey<DummyRecord>());
+    CPPUNIT_ASSERT(consumesInfo.dataKey_.type() == edm::eventsetup::DataKey::makeTypeTag<DummyData>());
+    CPPUNIT_ASSERT(consumesInfo.dataKey_.name() == "@mayConsume");
+    CPPUNIT_ASSERT(consumesInfo.componentLabel_ == "@mayConsume");
+    CPPUNIT_ASSERT(consumesInfo.produceMethodID_ == 0);
+  }
+
+  {
+    auto const& consumesInfo = consumes[2];
+    CPPUNIT_ASSERT(consumesInfo.recordForDataKey_ == EventSetupRecordKey::makeKey<DepRecord>());
+    CPPUNIT_ASSERT(consumesInfo.dataKey_.type() == edm::eventsetup::DataKey::makeTypeTag<DummyData>());
+    CPPUNIT_ASSERT(consumesInfo.dataKey_.name() == "");
+    CPPUNIT_ASSERT(consumesInfo.componentLabel_.empty());
+    CPPUNIT_ASSERT(consumesInfo.produceMethodID_ == 0);
+  }
+}
+
+void testEsproducer::producesTest() {
+  LabelledProducer prod;
+
+  auto const& produces = prod.producesInfo();
+  CPPUNIT_ASSERT(produces.size() == 3);
+  {
+    auto const& producesInfo = produces[0];
+
+    CPPUNIT_ASSERT(producesInfo.record() == EventSetupRecordKey::makeKey<DummyRecord>());
+    CPPUNIT_ASSERT(producesInfo.dataKey().type() == edm::eventsetup::DataKey::makeTypeTag<DummyData>());
+    CPPUNIT_ASSERT(producesInfo.dataKey().name() == "fi");
+    CPPUNIT_ASSERT(producesInfo.produceMethodID() == 0);
+  }
+  {
+    auto const& producesInfo = produces[1];
+    CPPUNIT_ASSERT(producesInfo.record() == EventSetupRecordKey::makeKey<DummyRecord>());
+    CPPUNIT_ASSERT(producesInfo.dataKey().type() == edm::eventsetup::DataKey::makeTypeTag<DummyData>());
+    CPPUNIT_ASSERT(producesInfo.dataKey().name() == "fum");
+    CPPUNIT_ASSERT(producesInfo.produceMethodID() == 0);
+  }
+  {
+    auto const& producesInfo = produces[2];
+    CPPUNIT_ASSERT(producesInfo.record() == EventSetupRecordKey::makeKey<DummyRecord>());
+    CPPUNIT_ASSERT(producesInfo.dataKey().type() == edm::eventsetup::DataKey::makeTypeTag<DummyData>());
+    CPPUNIT_ASSERT(producesInfo.dataKey().name() == "foo");
+    CPPUNIT_ASSERT(producesInfo.produceMethodID() == 1);
+  }
+}
+
 void testEsproducer::failMultipleRegistration() { MultiRegisterProducer dummy; }
 
 void testEsproducer::forceCacheClearTest() {
@@ -586,7 +805,7 @@ namespace {
                              DataKey const&,
                              edm::EventSetupImpl const*,
                              edm::ServiceToken const&,
-                             edm::ESParentContext const&) override {}
+                             edm::ESParentContext const&) noexcept override {}
       void invalidateCache() override {}
       void const* getAfterPrefetchImpl() const override { return nullptr; }
     };
@@ -607,6 +826,18 @@ namespace {
     std::shared_ptr<TestResolver> resolverDep_0_1_;
     std::shared_ptr<TestResolver> resolverDep_1_0_;
     std::shared_ptr<TestResolver> resolverDep_1_1_;
+
+    std::vector<edm::eventsetup::ESModuleProducesInfo> producesInfo() const override {
+      std::vector<edm::eventsetup::ESModuleProducesInfo> returnValue;
+      returnValue.reserve(6);
+      returnValue.emplace_back(EventSetupRecordKey::makeKey<DummyRecord>(), dataKeyDummy_0_, 0);
+      returnValue.emplace_back(EventSetupRecordKey::makeKey<Dummy2Record>(), dataKeyDummy2_0_, 1);
+      returnValue.emplace_back(EventSetupRecordKey::makeKey<Dummy2Record>(), dataKeyDummy2_1_, 2);
+      returnValue.emplace_back(EventSetupRecordKey::makeKey<Dummy2Record>(), dataKeyDummy2_2_, 3);
+      returnValue.emplace_back(EventSetupRecordKey::makeKey<DepRecord>(), dataKeyDep_0_, 4);
+      returnValue.emplace_back(EventSetupRecordKey::makeKey<DepRecord>(), dataKeyDep_1_, 5);
+      return returnValue;
+    }
 
   private:
     KeyedResolversVector registerResolvers(const EventSetupRecordKey& recordKey, unsigned int iovIndex) override {

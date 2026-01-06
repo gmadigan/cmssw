@@ -1,4 +1,3 @@
-from __future__ import print_function
 import FWCore.ParameterSet.Config as cms
 
 import sys
@@ -6,17 +5,15 @@ if 'runkey=hi_run' in sys.argv:
   from Configuration.Eras.Era_Run3_pp_on_PbPb_approxSiStripClusters_cff import Run3_pp_on_PbPb_approxSiStripClusters
   process = cms.Process("SiStripMonitor", Run3_pp_on_PbPb_approxSiStripClusters)
 else:
-  from Configuration.Eras.Era_Run3_cff import Run3
-  process = cms.Process("SiStripMonitor", Run3)
+  from Configuration.Eras.Era_Run3_2025_cff import Run3_2025
+  process = cms.Process("SiStripMonitor", Run3_2025)
 
-process.MessageLogger = cms.Service("MessageLogger",
-    debugModules = cms.untracked.vstring('siStripDigis',
-                                         'siStripClusters',
-                                         'siStripZeroSuppression',
-                                         'SiStripClusterizer'),
-    cout = cms.untracked.PSet(threshold = cms.untracked.string('ERROR')),
-    destinations = cms.untracked.vstring('cout')
-)
+process.load('FWCore.MessageService.MessageLogger_cfi')
+process.MessageLogger.debugModules = cms.untracked.vstring('siStripDigis',
+                                                           'siStripClusters',
+                                                           'siStripZeroSuppression',
+                                                           'SiStripClusterizer')
+process.MessageLogger.cout = cms.untracked.PSet(threshold = cms.untracked.string('ERROR'))
 
 live=True
 unitTest=False
@@ -60,8 +57,8 @@ process.dqmEnv.subSystemFolder    = "SiStrip"
 process.dqmSaver.tag = "SiStrip"
 process.dqmSaver.backupLumiCount = 30
 process.dqmSaver.runNumber = options.runNumber
-process.dqmSaverPB.tag = "SiStrip"
-process.dqmSaverPB.runNumber = options.runNumber
+# process.dqmSaverPB.tag = "SiStrip"
+# process.dqmSaverPB.runNumber = options.runNumber
 
 from DQMServices.Core.DQMEDAnalyzer import DQMEDAnalyzer
 process.dqmEnvTr = DQMEDAnalyzer('DQMEventInfo',
@@ -92,7 +89,7 @@ elif(offlineTesting):
     process.load('Configuration.StandardSequences.FrontierConditions_GlobalTag_cff')
     from Configuration.AlCa.GlobalTag import GlobalTag as gtCustomise
     #you may need to set manually the GT in the line below
-    process.GlobalTag = gtCustomise(process.GlobalTag, 'auto:run3_data', '')
+    process.GlobalTag = gtCustomise(process.GlobalTag, 'auto:hltonline', '')
 
 #--------------------------------------------
 ## Patch to avoid using Run Info information in reconstruction
@@ -120,21 +117,16 @@ if (process.runType.getRunType() == process.runType.cosmic_run or process.runTyp
 else:
     process.load("Configuration.StandardSequences.Reconstruction_cff")
 
-import RecoVertex.BeamSpotProducer.onlineBeamSpotESProducer_cfi as _mod
-process.BeamSpotESProducer = _mod.onlineBeamSpotESProducer.clone()
-
-# for running offline enhance the time validity of the online beamspot in DB
-if ((not live) or process.isDqmPlayback.value): 
-  process.BeamSpotESProducer.timeThreshold = cms.int32(int(1e6))
-
 import RecoVertex.BeamSpotProducer.BeamSpotOnline_cfi
 process.offlineBeamSpot = RecoVertex.BeamSpotProducer.BeamSpotOnline_cfi.onlineBeamSpotProducer.clone()
 
 #
 # Strip FED check
 #
+rawDataCollectorLabel = 'rawDataCollector'
+
 process.load("DQM.SiStripMonitorHardware.siStripFEDCheck_cfi")
-process.siStripFEDCheck.RawDataTag = "rawDataCollector"
+process.siStripFEDCheck.RawDataTag = rawDataCollectorLabel
 process.siStripFEDCheck.DirName    = 'SiStrip/FEDIntegrity_SM/'
 process.siStripFEDCheck.doPLOTfedsPresent       = False # already produced by fedtest
 process.siStripFEDCheck.doPLOTfedFatalErrors    = False # already produced by fedtest
@@ -226,13 +218,20 @@ process.hltHighLevel.throw =  False
 #--------------------------
 process.SiStripSources_LocalReco = cms.Sequence(process.siStripFEDMonitor*process.SiStripMonitorDigi*process.SiStripMonitorClusterReal)
 if (process.runType.getRunType() == process.runType.commissioning_run):
-    process.DQMCommon                = cms.Sequence(process.dqmEnv*process.dqmEnvTr*process.dqmSaver*process.dqmSaverPB)
+    process.DQMCommon                = cms.Sequence(process.dqmEnv*process.dqmEnvTr*process.dqmSaver)#*process.dqmSaverPB)
 else:
-    process.DQMCommon                = cms.Sequence(process.stripQTester*process.trackingQTester*process.dqmEnv*process.dqmEnvTr*process.dqmSaver*process.dqmSaverPB)
+    process.DQMCommon                = cms.Sequence(process.stripQTester*process.trackingQTester*process.dqmEnv*process.dqmEnvTr*process.dqmSaver)#*process.dqmSaverPB)
 if (process.runType.getRunType() == process.runType.hi_run):
     process.RecoForDQM_LocalReco     = cms.Sequence(process.siPixelDigis*process.siStripDigis*process.trackerlocalreco)
 else :
     process.RecoForDQM_LocalReco     = cms.Sequence(process.siPixelDigis*process.siStripDigis*process.gtDigis*process.trackerlocalreco)
+
+    from Configuration.Eras.Modifier_stage2L1Trigger_cff import stage2L1Trigger
+    # Replace gtDigis with gtStage2Digis when stage2L1Trigger is active
+    stage2L1Trigger.toReplaceWith(
+      process.RecoForDQM_LocalReco,
+      cms.Sequence(process.siPixelDigis * process.siStripDigis * process.gtStage2Digis * process.trackerlocalreco)
+    )
 #------------------------------------------------------
 # Switch for channel errors per FED ID trend plots.
 #------------------------------------------------------
@@ -246,14 +245,14 @@ process.SiStripMonitorDigi.TotalNumberOfDigisFailure.subdetswitchon = False
 ### COSMIC RUN SETTING
 if (process.runType.getRunType() == process.runType.cosmic_run or process.runType.getRunType() == process.runType.cosmic_run_stage1):
     # event selection for cosmic data
-    if ((process.runType.getRunType() == process.runType.cosmic_run) and live): process.source.SelectEvents = ['HLT*SingleMu*','HLT_L1*']
+    if ((process.runType.getRunType() == process.runType.cosmic_run) and live and (not options.inputFiles)): process.source.SelectEvents = ['HLT*SingleMu*','HLT_L1*']
     # Reference run for cosmic
     # Source config for cosmic data
     process.SiStripSources_TrkReco_cosmic = cms.Sequence(process.SiStripMonitorTrack_ckf*process.TrackMon_ckf)
     # Client config for cosmic data
     ### STRIP
     process.load("DQM.SiStripMonitorClient.SiStripClientConfigP5_Cosmic_cff")
-    process.SiStripAnalyserCosmic.RawDataTag = "rawDataCollector"
+    process.SiStripAnalyserCosmic.RawDataTag = rawDataCollectorLabel
     process.SiStripAnalyserCosmic.TkMapCreationFrequency  = -1
     process.SiStripAnalyserCosmic.ShiftReportFrequency = -1
     process.SiStripAnalyserCosmic.StaticUpdateFrequency = 5
@@ -261,15 +260,15 @@ if (process.runType.getRunType() == process.runType.cosmic_run or process.runTyp
     process.SiStripClients           = cms.Sequence(process.SiStripAnalyserCosmic)
     ### TRACKING
     process.load("DQM.TrackingMonitorClient.TrackingClientConfigP5_Cosmic_cff")
-    process.TrackingAnalyserCosmic.RawDataTag           = "rawDataCollector"
+    process.TrackingAnalyserCosmic.RawDataTag           = rawDataCollectorLabel
     process.TrackingAnalyserCosmic.ShiftReportFrequency = -1
     process.TrackingAnalyserCosmic.StaticUpdateFrequency = 5
     process.TrackingClient = cms.Sequence( process.TrackingAnalyserCosmic )
 
     # Reco for cosmic data
     process.load('RecoTracker.SpecialSeedGenerators.SimpleCosmicBONSeeder_cfi')
-    process.simpleCosmicBONSeeds.ClusterCheckPSet.MaxNumberOfCosmicClusters = 450
-    process.combinatorialcosmicseedfinderP5.MaxNumberOfCosmicClusters = 450
+    process.simpleCosmicBONSeeds.ClusterCheckPSet.MaxNumberOfStripClusters = 450
+    process.combinatorialcosmicseedfinderP5.MaxNumberOfStripClusters = 450
 
     process.RecoForDQM_TrkReco_cosmic = cms.Sequence(process.offlineBeamSpot*process.MeasurementTrackerEvent*process.ctftracksP5)
 
@@ -305,7 +304,7 @@ if (process.runType.getRunType() == process.runType.cosmic_run or process.runTyp
 ### COMMISSIONING RUN SETTINGS
 if (process.runType.getRunType() == process.runType.commissioning_run):
     #event selection for commissioning runs
-    if ((process.runType.getRunType() == process.runType.commissioning_run) and live):
+    if ((process.runType.getRunType() == process.runType.commissioning_run) and live and (not options.inputFiles)):
         process.source.SelectEvents = ['HLT_*']
 
     process.SiStripFedMonitor = cms.Sequence(process.siStripFEDMonitor)
@@ -319,7 +318,7 @@ if (process.runType.getRunType() == process.runType.commissioning_run):
 ### pp COLLISION SETTING
 if (process.runType.getRunType() == process.runType.pp_run or process.runType.getRunType() == process.runType.pp_run_stage1):
     #event selection for pp collisions
-    if ((process.runType.getRunType() == process.runType.pp_run) and live):
+    if ((process.runType.getRunType() == process.runType.pp_run) and live and (not options.inputFiles)):
         process.source.SelectEvents = [
             'HLT_L1*',
             'HLT_Jet*',
@@ -348,7 +347,7 @@ if (process.runType.getRunType() == process.runType.pp_run or process.runType.ge
     process.SiStripAnalyser.TkMapCreationFrequency  = -1
     process.SiStripAnalyser.ShiftReportFrequency = -1
     process.SiStripAnalyser.StaticUpdateFrequency = 5
-    process.SiStripAnalyser.RawDataTag = "rawDataCollector"
+    process.SiStripAnalyser.RawDataTag = rawDataCollectorLabel
     process.SiStripAnalyser.MonitorSiStrip_PSet.MonitorSiStripBackPlaneCorrection = False
     process.SiStripClients           = cms.Sequence(process.SiStripAnalyser)
 
@@ -357,7 +356,7 @@ if (process.runType.getRunType() == process.runType.pp_run or process.runType.ge
     process.load("DQM.TrackingMonitorClient.TrackingClientConfigP5_cff")
     process.TrackingAnalyser.ShiftReportFrequency = -1
     process.TrackingAnalyser.StaticUpdateFrequency = 5
-    process.TrackingAnalyser.RawDataTag = "rawDataCollector"
+    process.TrackingAnalyser.RawDataTag = rawDataCollectorLabel
     if offlineTesting :
         process.TrackingAnalyser.verbose = True
     process.TrackingClient = cms.Sequence( process.TrackingAnalyser )
@@ -389,7 +388,8 @@ if (process.runType.getRunType() == process.runType.pp_run or process.runType.ge
     process.InitialStepPreSplittingTask.remove(process.MeasurementTrackerEvent)
 
     # Redefinition of siPixelClusters: has to be after RecoTracker.IterativeTracking.InitialStepPreSplitting_cff
-    process.load("RecoLocalTracker.SiPixelClusterizer.SiPixelClusterizer_cfi")
+    from RecoLocalTracker.SiPixelClusterizer.SiPixelClusterizer_cfi import siPixelClusters as _siPixelClusters
+    process.siPixelClusters = _siPixelClusters.clone()
 
     from RecoTracker.TkSeedingLayers.PixelLayerTriplets_cfi import *
     process.PixelLayerTriplets.BPix.HitProducer = cms.string('siPixelRecHitsPreSplitting')
@@ -453,14 +453,14 @@ if (process.runType.getRunType() == process.runType.hpu_run):
     process.SiStripAnalyser.TkMapCreationFrequency  = -1
     process.SiStripAnalyser.ShiftReportFrequency = -1
     process.SiStripAnalyser.StaticUpdateFrequency = 5
-    process.SiStripAnalyser.RawDataTag = "rawDataCollector"
+    process.SiStripAnalyser.RawDataTag = rawDataCollectorLabel
     process.SiStripAnalyser.MonitorSiStrip_PSet.MonitorSiStripBackPlaneCorrection = False
     process.SiStripClients           = cms.Sequence(process.SiStripAnalyser)
     ### TRACKING
     process.load("DQM.TrackingMonitorClient.TrackingClientConfigP5_cff")
     process.TrackingAnalyser.ShiftReportFrequency = -1
     process.TrackingAnalyser.StaticUpdateFrequency = 5
-    process.TrackingAnalyser.RawDataTag = cms.untracked.InputTag("rawDataCollector")
+    process.TrackingAnalyser.RawDataTag = cms.untracked.InputTag(rawDataCollectorLabel)
     process.TrackingClient = cms.Sequence( process.TrackingAnalyser )
 
     # Reco for pp collisions
@@ -474,10 +474,7 @@ if (process.runType.getRunType() == process.runType.hpu_run):
     process.load('RecoTracker.FinalTrackSelectors.MergeTrackCollections_cff')
     import RecoTracker.FinalTrackSelectors.earlyGeneralTracks_cfi
     process.load('RecoTracker.FinalTrackSelectors.earlyGeneralTracks_cfi')
-    process.earlyGeneralTracks.TrackProducers = (
-        cms.InputTag('initialStepTracks'),
-        )
-
+    process.earlyGeneralTracks.TrackProducers = cms.VInputTag(cms.InputTag('initialStepTracks'))
     process.earlyGeneralTracks.hasSelector=cms.vint32(1)
     process.earlyGeneralTracks.selectedTrackQuals = cms.VInputTag(
 #        cms.InputTag("initialStepSelector","initialStep"),
@@ -512,68 +509,76 @@ if (process.runType.getRunType() == process.runType.hpu_run):
                          process.TrackingClient
                          )
 
-process.castorDigis.InputLabel = "rawDataCollector"
-process.csctfDigis.producer = "rawDataCollector"
-process.dttfDigis.DTTF_FED_Source = "rawDataCollector"
-process.ecalDigis.cpu.InputLabel = "rawDataCollector"
-process.ecalPreshowerDigis.sourceTag = "rawDataCollector"
-process.gctDigis.inputLabel = "rawDataCollector"
-process.gtDigis.DaqGtInputTag = "rawDataCollector"
-process.hcalDigis.InputLabel = "rawDataCollector"
-process.muonCSCDigis.InputObjects = "rawDataCollector"
-process.muonDTDigis.inputLabel = "rawDataCollector"
-process.muonRPCDigis.InputLabel = "rawDataCollector"
-process.scalersRawToDigi.scalersInputTag = "rawDataCollector"
-process.siPixelDigis.cpu.InputLabel = "rawDataCollector"
-process.siStripDigis.ProductLabel = "rawDataCollector"
-process.siStripFEDMonitor.RawDataTag = "rawDataCollector"
+process.castorDigis.InputLabel = rawDataCollectorLabel
+process.csctfDigis.producer = rawDataCollectorLabel
+process.dttfDigis.DTTF_FED_Source = rawDataCollectorLabel
+process.ecalDigis.InputLabel = rawDataCollectorLabel
+process.ecalPreshowerDigis.sourceTag = rawDataCollectorLabel
+process.gctDigis.inputLabel = rawDataCollectorLabel
+process.gtDigis.DaqGtInputTag = rawDataCollectorLabel
+process.gtStage2Digis.InputLabel = rawDataCollectorLabel
+process.hcalDigis.InputLabel = rawDataCollectorLabel
+process.muonCSCDigis.InputObjects = rawDataCollectorLabel
+process.muonDTDigis.inputLabel = rawDataCollectorLabel
+process.muonRPCDigis.InputLabel = rawDataCollectorLabel
+process.scalersRawToDigi.scalersInputTag = rawDataCollectorLabel
+process.siPixelDigis.InputLabel = rawDataCollectorLabel
+process.siStripDigis.ProductLabel = rawDataCollectorLabel
+process.siStripFEDMonitor.RawDataTag = rawDataCollectorLabel
 #--------------------------------------------------
 # Heavy Ion Specific Fed Raw Data Collection Label
 #--------------------------------------------------
 
 print("Running with run type = ", process.runType.getRunType())
-### HEAVY ION SETTING
-if (process.runType.getRunType() == process.runType.hi_run):
-    process.castorDigis.InputLabel = "rawDataRepacker"
-    process.csctfDigis.producer = "rawDataRepacker"
-    process.dttfDigis.DTTF_FED_Source = "rawDataRepacker"
-    process.ecalDigis.cpu.InputLabel = "rawDataRepacker"
-    process.ecalPreshowerDigis.sourceTag = "rawDataRepacker"
-    process.gctDigis.inputLabel = "rawDataRepacker"
-    process.hcalDigis.InputLabel = "rawDataRepacker"
-    process.muonCSCDigis.InputObjects = "rawDataRepacker"
-    process.muonDTDigis.inputLabel = "rawDataRepacker"
-    process.muonRPCDigis.InputLabel = "rawDataRepacker"
-    process.scalersRawToDigi.scalersInputTag = "rawDataRepacker"
-    process.siPixelDigis.cpu.InputLabel = "rawDataRepacker"
-    process.siStripDigis.ProductLabel = "rawDataRepacker"
-    process.siStripFEDMonitor.RawDataTag = "rawDataRepacker"
 
-    if ((process.runType.getRunType() == process.runType.hi_run) and live):
+### HEAVY ION SETTING
+if process.runType.getRunType() == process.runType.hi_run:
+    rawDataRepackerLabel = 'rawDataRepacker'
+    process.castorDigis.InputLabel = rawDataRepackerLabel
+    process.csctfDigis.producer = rawDataRepackerLabel
+    process.dttfDigis.DTTF_FED_Source = rawDataRepackerLabel
+    process.ecalDigis.InputLabel = rawDataRepackerLabel
+    process.ecalPreshowerDigis.sourceTag = rawDataRepackerLabel
+    process.gctDigis.inputLabel = rawDataRepackerLabel
+    process.hcalDigis.InputLabel = rawDataRepackerLabel
+    process.muonCSCDigis.InputObjects = rawDataRepackerLabel
+    process.muonDTDigis.inputLabel = rawDataRepackerLabel
+    process.muonRPCDigis.InputLabel = rawDataRepackerLabel
+    process.scalersRawToDigi.scalersInputTag = rawDataRepackerLabel
+    process.siPixelDigis.InputLabel = rawDataRepackerLabel
+    process.siStripDigis.ProductLabel = rawDataRepackerLabel
+    process.siStripFEDMonitor.RawDataTag = rawDataRepackerLabel
+    process.tcdsDigis.InputLabel = rawDataRepackerLabel
+
+    if ((process.runType.getRunType() == process.runType.hi_run) and live and (not options.inputFiles)):
         process.source.SelectEvents = [
-            'HLT_HICentralityVeto*',
-#            'HLT_HIMinimumBias*',
-#            'HLT_HIZeroBias*'
+#            'HLT_HICentralityVeto*', # present in 2018 and 2022 HIon menus
+            'HLT_HIMinimumBias*',     # replaced HLT_HICentralityVeto starting from the 2023 HIon menu
+#            'HLT_HIZeroBias*',       # present in DQM stream of HIon menu, but not used in this client
             'HLT_HIPhysics*'
-            ]
+        ]
 
     process.SiStripMonitorDigi.UseDCSFiltering = False
     process.SiStripMonitorClusterReal.UseDCSFiltering = False
 
-    process.MonitorTrackResiduals_gentk.Tracks                 = 'initialStepTracksPreSplitting'
-    process.MonitorTrackResiduals_gentk.trajectoryInput        = 'initialStepTracksPreSplitting'
-    process.TrackMon_gentk.TrackProducer    = 'initialStepTracksPreSplitting'
-    process.TrackMon_gentk.allTrackProducer = 'initialStepTracksPreSplitting'
-    process.SiStripMonitorTrack_gentk.TrackProducer = 'initialStepTracksPreSplitting'
+    process.MonitorTrackResiduals_gentk.Tracks          = 'initialStepTracksPreSplitting'
+    process.MonitorTrackResiduals_gentk.trajectoryInput = 'initialStepTracksPreSplitting'
+    process.TrackMon_gentk.TrackProducer                = 'initialStepTracksPreSplitting'
+    process.TrackMon_gentk.allTrackProducer             = 'initialStepTracksPreSplitting'
+    process.SiStripMonitorTrack_gentk.TrackProducer     = 'initialStepTracksPreSplitting'
 
-    process.SiStripSources_TrkReco   = cms.Sequence(process.SiStripMonitorTrack_gentk*process.MonitorTrackResiduals_gentk*process.TrackMon_gentk)
+    process.SiStripSources_TrkReco = cms.Sequence(
+        process.SiStripMonitorTrack_gentk
+      * process.MonitorTrackResiduals_gentk
+      * process.TrackMon_gentk
+    )
 
     ### STRIP
     process.load("DQM.SiStripMonitorClient.SiStripClientConfigP5_cff")
     process.SiStripAnalyser.TkMapCreationFrequency  = -1
     process.SiStripAnalyser.ShiftReportFrequency = -1
     process.SiStripAnalyser.StaticUpdateFrequency = 5
-    process.SiStripAnalyser.RawDataTag = "rawDataRepacker"
+    process.SiStripAnalyser.RawDataTag = rawDataRepackerLabel
     process.SiStripAnalyser.MonitorSiStrip_PSet.MonitorSiStripBackPlaneCorrection = False
     process.SiStripClients           = cms.Sequence(process.SiStripAnalyser)
 
@@ -582,8 +587,8 @@ if (process.runType.getRunType() == process.runType.hi_run):
     process.load("DQM.TrackingMonitorClient.TrackingClientConfigP5_cff")
     process.TrackingAnalyser.ShiftReportFrequency = -1
     process.TrackingAnalyser.StaticUpdateFrequency = 5
-    process.TrackingAnalyser.RawDataTag = "rawDataRepacker"
-    if offlineTesting :
+    process.TrackingAnalyser.RawDataTag = rawDataRepackerLabel
+    if offlineTesting:
         process.TrackingAnalyser.verbose = True
     process.TrackingClient = cms.Sequence( process.TrackingAnalyser )
 
@@ -602,14 +607,14 @@ if (process.runType.getRunType() == process.runType.hi_run):
     # Reco for pp collisions
 
     process.load('RecoTracker.IterativeTracking.InitialStepPreSplitting_cff')
-    '''process.InitialStepPreSplitting.remove(process.initialStepTrackRefsForJetsPreSplitting)
-    process.InitialStepPreSplitting.remove(process.caloTowerForTrkPreSplitting)
-    process.InitialStepPreSplitting.remove(process.ak4CaloJetsForTrkPreSplitting)
-    process.InitialStepPreSplitting.remove(process.jetsForCoreTrackingPreSplitting)
-    process.InitialStepPreSplitting.remove(process.siPixelClusters)
-    process.InitialStepPreSplitting.remove(process.siPixelRecHits)
-    process.InitialStepPreSplitting.remove(process.MeasurementTrackerEvent)
-    process.InitialStepPreSplitting.remove(process.siPixelClusterShapeCache)'''
+#    process.InitialStepPreSplitting.remove(process.initialStepTrackRefsForJetsPreSplitting)
+#    process.InitialStepPreSplitting.remove(process.caloTowerForTrkPreSplitting)
+#    process.InitialStepPreSplitting.remove(process.ak4CaloJetsForTrkPreSplitting)
+#    process.InitialStepPreSplitting.remove(process.jetsForCoreTrackingPreSplitting)
+#    process.InitialStepPreSplitting.remove(process.siPixelClusters)
+#    process.InitialStepPreSplitting.remove(process.siPixelRecHits)
+#    process.InitialStepPreSplitting.remove(process.MeasurementTrackerEvent)
+#    process.InitialStepPreSplitting.remove(process.siPixelClusterShapeCache)
 
     process.InitialStepPreSplittingTask.remove(process.initialStepTrackRefsForJetsPreSplitting)
     process.InitialStepPreSplittingTask.remove(process.caloTowerForTrkPreSplitting)
@@ -620,22 +625,21 @@ if (process.runType.getRunType() == process.runType.hi_run):
     process.InitialStepPreSplittingTask.remove(process.MeasurementTrackerEvent)
 
     # Redefinition of siPixelClusters: has to be after RecoTracker.IterativeTracking.InitialStepPreSplitting_cff
-    process.load("RecoLocalTracker.SiPixelClusterizer.SiPixelClusterizer_cfi")
+    from RecoLocalTracker.SiPixelClusterizer.SiPixelClusterizer_cfi import siPixelClusters as _siPixelClusters
+    process.siPixelClusters = _siPixelClusters.clone()
 
     # Select events based on the pixel cluster multiplicity
     import  HLTrigger.special.hltPixelActivityFilter_cfi
     process.multFilter = HLTrigger.special.hltPixelActivityFilter_cfi.hltPixelActivityFilter.clone(
-        inputTag  = 'siPixelClusters',
+        inputTag = 'siPixelClusters',
         minClusters = 1,
         maxClusters = 50000
-        )
+    )
 
     # BaselineValidator Module
     from EventFilter.SiStripRawToDigi.SiStripDigis_cfi import siStripDigis as _siStripDigis
-    process.siStripDigisNoZS=_siStripDigis.clone(
-        ProductLabel = "rawDataCollector")
-    process.SiStripBaselineValidator.srcProcessedRawDigi =  'siStripDigisNoZS:ZeroSuppressed'
-
+    process.siStripDigisNoZS = _siStripDigis.clone( ProductLabel = rawDataCollectorLabel )
+    process.SiStripBaselineValidator.srcProcessedRawDigi = 'siStripDigisNoZS:ZeroSuppressed'
 
     from RecoTracker.TkSeedingLayers.PixelLayerTriplets_cfi import *
     process.PixelLayerTriplets.BPix.HitProducer = 'siPixelRecHitsPreSplitting'
@@ -643,7 +647,13 @@ if (process.runType.getRunType() == process.runType.hi_run):
     from RecoTracker.PixelTrackFitting.PixelTracks_cff import *
     process.pixelTracksHitTriplets.SeedComparitorPSet.clusterShapeCacheSrc = 'siPixelClusterShapeCachePreSplitting'
 
-    process.RecoForDQM_TrkReco = cms.Sequence(process.offlineBeamSpot*process.MeasurementTrackerEventPreSplitting*process.siPixelClusterShapeCachePreSplitting*process.recopixelvertexing*process.InitialStepPreSplitting)
+    process.RecoForDQM_TrkReco = cms.Sequence(
+        process.offlineBeamSpot
+      * process.MeasurementTrackerEventPreSplitting
+      * process.siPixelClusterShapeCachePreSplitting
+      * process.recopixelvertexing
+      * process.InitialStepPreSplitting
+    )
 
     process.p = cms.Path(
         process.scalersRawToDigi*
@@ -670,11 +680,15 @@ if (process.runType.getRunType() == process.runType.hi_run):
 
     # append the approximate clusters monitoring for the HI run case
     from DQM.SiStripMonitorApproximateCluster.SiStripMonitorApproximateCluster_cfi import SiStripMonitorApproximateCluster
-    process.siStripApproximateClusterComparator = SiStripMonitorApproximateCluster.clone(compareClusters = True,
-                                                                                         ClustersProducer = "hltSiStripClusterizerForRawPrime")
+    process.siStripApproximateClusterComparator = SiStripMonitorApproximateCluster.clone(
+        folder = "SiStrip/ApproximateClusterValidation",
+        compareClusters = True,
+        ClustersProducer = "hltSiStripClusterizerForRawPrime"
+    )
     process.p.insert(process.p.index(process.TrackingClient)+1,process.siStripApproximateClusterComparator)
 
 ### process customizations included here
 from DQM.Integration.config.online_customizations_cfi import *
 process = customise(process)
+print("Global Tag used:", process.GlobalTag.globaltag.value())
 print("Final Source settings:", process.source)

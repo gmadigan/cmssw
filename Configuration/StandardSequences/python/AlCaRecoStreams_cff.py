@@ -33,6 +33,11 @@ from Alignment.CommonAlignmentProducer.ALCARECOTkAlUpsilonMuMuPA_cff import *
 from Alignment.CommonAlignmentProducer.ALCARECOTkAlMinBias_cff import *
 # AlCaReco for track based alignment using JetHT events
 from Alignment.CommonAlignmentProducer.ALCARECOTkAlJetHT_cff import *
+# AlCaReco for track based alignment using V0s
+from Alignment.CommonAlignmentProducer.ALCARECOTkAlV0s_cff import *
+# AlCaReco for track based alignment using HLT tracks
+from Alignment.CommonAlignmentProducer.ALCARECOTkAlHLTTracks_cff import *
+from Alignment.CommonAlignmentProducer.ALCARECOTkAlHLTTracksZMuMu_cff import *
 
 ###############################################################
 # Tracker Calibration
@@ -97,6 +102,8 @@ from Calibration.HcalAlCaRecoProducers.ALCARECOHcalCalIsoTrk_cff import *
 from Calibration.HcalAlCaRecoProducers.ALCARECOHcalCalIsoTrkFilter_cff import *
 from Calibration.HcalAlCaRecoProducers.ALCARECOHcalCalIsoTrkFilterNoHLT_cff import *
 from Calibration.HcalAlCaRecoProducers.ALCARECOHcalCalIsoTrkProducerFilter_cff import *
+# Run HcalCalIsoTrkProducerFilter on dedicated AlCaRaw data stream AlCaHcalIsoTrk
+from Calibration.HcalAlCaRecoProducers.ALCARECOHcalCalIsoTrkFromAlCaRaw_cff import *
 # HCAL noise
 from Calibration.HcalAlCaRecoProducers.ALCARECOHcalCalNoise_cff import *
 #HCAL calibration iterative PhiSym
@@ -158,6 +165,7 @@ from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiStrip_cff import *
 from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiStripGains_cff import *
 from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiStripGainsAAG_cff import *
 from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiStripHitEfficiency_cff import *
+from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiStripLorentzAngle_cff import *
 
 from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiPixelLorentzAngle_cff import *
 from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiPixelLorentzAngleMCS_cff import *
@@ -165,6 +173,9 @@ from Calibration.TkAlCaRecoProducers.ALCARECOPromptCalibProdSiPixelLorentzAngleM
 from Calibration.TkAlCaRecoProducers.ALCARECOSiStripPCLHistos_cff import *
 from Alignment.CommonAlignmentProducer.ALCARECOPromptCalibProdSiPixelAli_cff import *
 from Alignment.CommonAlignmentProducer.ALCARECOPromptCalibProdSiPixelAliHG_cff import *
+from Alignment.CommonAlignmentProducer.ALCARECOPromptCalibProdSiPixelAliHGDiMuon_cff import *
+from Alignment.CommonAlignmentProducer.ALCARECOPromptCalibProdSiPixelAliHLTHG_cff import *
+from Alignment.CommonAlignmentProducer.ALCARECOPromptCalibProdSiPixelAliHLTHGDiMuon_cff import *
 
 from CalibTracker.SiPixelQuality.ALCARECOPromptCalibProdSiPixel_cff import *
 
@@ -195,6 +206,10 @@ pathALCARECOTkAlUpsilonMuMu = cms.Path(seqALCARECOTkAlUpsilonMuMu*ALCARECOTkAlUp
 pathALCARECOTkAlUpsilonMuMuPA = cms.Path(seqALCARECOTkAlUpsilonMuMuPA*ALCARECOTkAlUpsilonMuMuPADQM)
 pathALCARECOTkAlMinBias = cms.Path(seqALCARECOTkAlMinBias*ALCARECOTkAlMinBiasDQM)
 pathALCARECOTkAlJetHT = cms.Path(seqALCARECOTkAlJetHT*ALCARECOTkAlJetHTDQM)
+pathALCARECOTkAlK0s = cms.Path(seqALCARECOTkAlK0s*ALCARECOTkAlKShortTracksDQM)
+pathALCARECOTkAlLambdas = cms.Path(seqALCARECOTkAlLambdas*ALCARECOTkAlLambdaTracksDQM)
+pathALCARECOTkAlHLTTracks = cms.Path(seqALCARECOTkAlHLTTracks*ALCARECOTkAlHLTTracksDQM)
+pathALCARECOTkAlHLTTracksZMuMu = cms.Path(seqALCARECOTkAlHLTTracksZMuMu*ALCARECOTkAlHLTTracksZMuMuDQM)
 pathALCARECOSiPixelCalSingleMuon = cms.Path(seqALCARECOSiPixelCalSingleMuon)
 pathALCARECOSiPixelCalSingleMuonLoose = cms.Path(seqALCARECOSiPixelCalSingleMuonLoose)
 pathALCARECOSiPixelCalSingleMuonTight = cms.Path(seqALCARECOSiPixelCalSingleMuonTight * ALCARECOSiPixelCalSingleMuonTightDQM)
@@ -238,6 +253,7 @@ pathALCARECOHcalCalIsoTrk = cms.Path(seqALCARECOHcalCalIsoTrk*ALCARECOHcalCalIso
 pathALCARECOHcalCalIsoTrkFilter = cms.Path(seqALCARECOHcalCalIsoTrkFilter)
 pathALCARECOHcalCalIsoTrkFilterNoHLT = cms.Path(seqALCARECOHcalCalIsoTrkFilterNoHLT)
 pathALCARECOHcalCalIsoTrkProducerFilter = cms.Path(seqALCARECOHcalCalIsoTrkProducerFilter)
+pathALCARECOHcalCalIsoTrkFromAlCaRaw = cms.Path(seqALCARECOHcalCalIsoTrkFromAlCaRaw)
 pathALCARECOHcalCalNoise = cms.Path(seqALCARECOHcalCalNoise)
 pathALCARECOHcalCalIterativePhiSym = cms.Path(seqALCARECOHcalCalIterativePhiSym*ALCARECOHcalCalIterativePhisymDQM)
 pathALCARECOHcalCalIsolatedBunchSelector = cms.Path(seqALCARECOHcalCalIsolatedBunchSelector*ALCARECOHcalCalIsolatedBunchDQM)
@@ -284,10 +300,15 @@ pathALCARECOPromptCalibProdSiStrip = cms.Path(seqALCARECOPromptCalibProdSiStrip)
 pathALCARECOPromptCalibProdSiStripGains = cms.Path(seqALCARECOPromptCalibProdSiStripGains)
 pathALCARECOPromptCalibProdSiStripGainsAAG = cms.Path(seqALCARECOPromptCalibProdSiStripGainsAAG)
 pathALCARECOPromptCalibProdSiStripHitEfficiency = cms.Path(seqALCARECOPromptCalibProdSiStripHitEfficiency)
+pathALCARECOPromptCalibProdSiStripLorentzAngle =  cms.Path(seqALCARECOPromptCalibProdSiStripLorentzAngle)
 pathALCARECOPromptCalibProdSiPixelLorentzAngle = cms.Path(seqALCARECOPromptCalibProdSiPixelLorentzAngle) 
 pathALCARECOPromptCalibProdSiPixelLorentzAngleMCS = cms.Path(seqALCARECOPromptCalibProdSiPixelLorentzAngleMCS)
 pathALCARECOPromptCalibProdSiPixelAli = cms.Path(seqALCARECOPromptCalibProdSiPixelAli)
 pathALCARECOPromptCalibProdSiPixelAliHG = cms.Path(seqALCARECOPromptCalibProdSiPixelAliHG)
+pathALCARECOPromptCalibProdSiPixelAliHGMinBias = cms.Path(seqALCARECOPromptCalibProdSiPixelAliHG)
+pathALCARECOPromptCalibProdSiPixelAliHGDiMu = cms.Path(seqALCARECOPromptCalibProdSiPixelAliHGDiMu)
+pathALCARECOPromptCalibProdSiPixelAliHLTHGMinBias = cms.Path(seqALCARECOPromptCalibProdSiPixelAliHLTHG)
+pathALCARECOPromptCalibProdSiPixelAliHLTHGDiMu = cms.Path(seqALCARECOPromptCalibProdSiPixelAliHLTHGDiMu)
 pathALCARECOPromptCalibProdSiPixel = cms.Path(seqALCARECOPromptCalibProdSiPixel)
 pathALCARECOPromptCalibProdEcalPedestals = cms.Path(seqALCARECOPromptCalibProdEcalPedestals)
 pathALCARECOPromptCalibProdLumiPCC = cms.Path(seqALCARECOPromptCalibProdLumiPCC)
@@ -327,6 +348,15 @@ ALCARECOStreamTkAlMinBias = cms.FilteredStream(
 	dataTier = cms.untracked.string('ALCARECO')
 	)
 
+ALCARECOStreamTkAlHLTTracks = cms.FilteredStream(
+	responsible = 'Marco Musich',
+	name = 'TkAlHLTTracks',
+	paths  = (pathALCARECOTkAlHLTTracks),
+	content = OutALCARECOTkAlHLTTracks.outputCommands,
+	selectEvents = OutALCARECOTkAlHLTTracks.SelectEvents,
+	dataTier = cms.untracked.string('ALCARECO')
+	)
+
 ALCARECOStreamTkAlJetHT = cms.FilteredStream(
 	responsible = 'Marco Musich',
 	name = 'TkAlJetHT',
@@ -362,6 +392,16 @@ ALCARECOStreamTkAlZMuMu = cms.FilteredStream(
 	selectEvents = OutALCARECOTkAlZMuMu.SelectEvents,
 	dataTier = cms.untracked.string('ALCARECO')
 	)
+
+ALCARECOStreamTkAlHLTTracksZMuMu = cms.FilteredStream(
+	responsible = 'Marco Musich',
+	name = 'TkAlHLTTracksZMuMu',
+	paths  = (pathALCARECOTkAlHLTTracksZMuMu),
+	content = OutALCARECOTkAlHLTTracksZMuMu.outputCommands,
+	selectEvents = OutALCARECOTkAlHLTTracksZMuMu.SelectEvents,
+	dataTier = cms.untracked.string('ALCARECO')
+	)
+
 
 ALCARECOStreamTkAlDiMuonAndVertex = cms.FilteredStream(
 	responsible = 'Marco Musich',
@@ -405,6 +445,15 @@ ALCARECOStreamTkAlUpsilonMuMuPA = cms.FilteredStream(
         paths  = (pathALCARECOTkAlUpsilonMuMuPA),
         content = OutALCARECOTkAlUpsilonMuMuPA.outputCommands,
         selectEvents = OutALCARECOTkAlUpsilonMuMuPA.SelectEvents,
+        dataTier = cms.untracked.string('ALCARECO')
+        )
+
+ALCARECOStreamTkAlV0s = cms.FilteredStream(
+        responsible = 'Marco Musich',
+        name = 'TkAlV0s',
+        paths  = (pathALCARECOTkAlK0s,pathALCARECOTkAlLambdas),
+        content =  OutALCARECOTkAlV0s.outputCommands,
+        selectEvents = OutALCARECOTkAlV0s.SelectEvents,
         dataTier = cms.untracked.string('ALCARECO')
         )
 
@@ -713,6 +762,16 @@ ALCARECOStreamHcalCalIsoTrkProducerFilter = cms.FilteredStream(
 	dataTier = cms.untracked.string('ALCARECO')
 	)
 
+ALCARECOStreamHcalCalIsoTrkFromAlCaRaw = cms.FilteredStream(
+	responsible = 'Joshua Hiltbrand',
+	name = 'HcalCalIsoTrkFromAlCaRaw',
+	paths  = (pathALCARECOHcalCalIsoTrkFromAlCaRaw),
+	content = OutALCARECOHcalCalIsoTrkFromAlCaRaw.outputCommands,
+	selectEvents = OutALCARECOHcalCalIsoTrkFromAlCaRaw.SelectEvents,
+	dataTier = cms.untracked.string('ALCARECO')
+	)
+
+
 ALCARECOStreamHcalCalNoise = cms.FilteredStream(
 	responsible = 'Grigory Safronov',
 	name = 'HcalCalNoise',
@@ -1020,6 +1079,15 @@ ALCARECOStreamPromptCalibProdSiStripHitEff = cms.FilteredStream(
         dataTier = cms.untracked.string('ALCARECO')
         )
 
+ALCARECOStreamPromptCalibProdSiStripLA = cms.FilteredStream(
+        responsible = 'Marco Musich',
+        name = 'PromptCalibProdSiStripLA',
+        paths  = (pathALCARECOPromptCalibProdSiStripLorentzAngle),
+        content = OutALCARECOPromptCalibProdSiStripLA.outputCommands,
+        selectEvents = OutALCARECOPromptCalibProdSiStripLA.SelectEvents,
+        dataTier = cms.untracked.string('ALCARECO')
+        )
+
 ALCARECOStreamPromptCalibProdSiPixelLA = cms.FilteredStream(
         responsible = 'Marco Musich',
         name = 'PromptCalibProdSiPixelLA',
@@ -1053,6 +1121,24 @@ ALCARECOStreamPromptCalibProdSiPixelAliHG = cms.FilteredStream(
 	paths  = (pathALCARECOPromptCalibProdSiPixelAliHG),
 	content = OutALCARECOPromptCalibProdSiPixelAliHG.outputCommands,
 	selectEvents = OutALCARECOPromptCalibProdSiPixelAliHG.SelectEvents,
+	dataTier = cms.untracked.string('ALCARECO')
+	)
+
+ALCARECOStreamPromptCalibProdSiPixelAliHGComb = cms.FilteredStream(
+	responsible = 'Marco Musich',
+	name = 'PromptCalibProdSiPixelAliHGComb',
+	paths  = (pathALCARECOPromptCalibProdSiPixelAliHGMinBias,pathALCARECOPromptCalibProdSiPixelAliHGDiMu),
+	content = OutALCARECOPromptCalibProdSiPixelAliHGComb.outputCommands,
+	selectEvents = OutALCARECOPromptCalibProdSiPixelAliHGComb.SelectEvents,
+	dataTier = cms.untracked.string('ALCARECO')
+	)
+
+ALCARECOStreamPromptCalibProdSiPixelAliHLTHGC = cms.FilteredStream(
+	responsible = 'Philipp Nattland',
+	name = 'PromptCalibProdSiPixelAliHLTHGC',
+	paths  = (pathALCARECOPromptCalibProdSiPixelAliHLTHGMinBias,pathALCARECOPromptCalibProdSiPixelAliHLTHGDiMu),
+	content = OutALCARECOPromptCalibProdSiPixelAliHLTHGC.outputCommands,
+	selectEvents = OutALCARECOPromptCalibProdSiPixelAliHLTHGC.SelectEvents,
 	dataTier = cms.untracked.string('ALCARECO')
 	)
 

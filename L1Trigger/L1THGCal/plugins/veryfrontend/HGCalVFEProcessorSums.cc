@@ -37,7 +37,7 @@ void HGCalVFEProcessorSums::run(const HGCalDigiCollection& digiColl,
   std::vector<HGCalDataFrame> dataframes;
   std::vector<std::pair<DetId, uint32_t>> linearized_dataframes;
   std::unordered_map<uint32_t, uint32_t> tc_payload;
-  std::unordered_map<uint32_t, std::array<uint32_t, 2>> tc_compressed_payload;
+  std::unordered_map<uint32_t, std::array<uint64_t, 2>> tc_compressed_payload;
 
   // Remove disconnected modules and invalid cells
   for (const auto& digiData : digiColl) {
@@ -59,11 +59,10 @@ void HGCalVFEProcessorSums::run(const HGCalDigiCollection& digiColl,
   if (dataframes.empty())
     return;
 
-  constexpr int kHighDensityThickness = 0;
   bool isSilicon = triggerTools_.isSilicon(dataframes[0].id());
   bool isEM = triggerTools_.isEm(dataframes[0].id());
   bool isNose = triggerTools_.isNose(dataframes[0].id());
-  int thickness = triggerTools_.thicknessIndex(dataframes[0].id());
+  bool isHighDensity = triggerTools_.isSiliconHighDensity(dataframes[0].id());
   // Linearization of ADC and TOT values to the same LSB
   if (isSilicon) {
     vfeLinearizationSiImpl_->linearize(dataframes, linearized_dataframes);
@@ -73,7 +72,7 @@ void HGCalVFEProcessorSums::run(const HGCalDigiCollection& digiColl,
   // Sum of sensor cells into trigger cells
   vfeSummationImpl_->triggerCellSums(linearized_dataframes, tc_payload);
   // Compression of trigger cell charges to a floating point format
-  if (thickness == kHighDensityThickness) {
+  if (isHighDensity) {
     vfeCompressionHDMImpl_->compress(tc_payload, tc_compressed_payload);
   } else {
     vfeCompressionLDMImpl_->compress(tc_payload, tc_compressed_payload);
@@ -83,8 +82,17 @@ void HGCalVFEProcessorSums::run(const HGCalDigiCollection& digiColl,
   for (const auto& [tc_id, tc_value] : tc_payload) {
     if (tc_value > 0) {
       const auto& [tc_compressed_code, tc_compressed_value] = tc_compressed_payload[tc_id];
-      l1t::HGCalTriggerCell triggerCell(reco::LeafCandidate::LorentzVector(), tc_compressed_value, 0, 0, 0, tc_id);
-      triggerCell.setCompressedCharge(tc_compressed_code);
+
+      if (tc_compressed_value > std::numeric_limits<int>::max())
+        edm::LogWarning("CompressedValueDowncasting") << "Compressed value cannot fit into 32-bit word. Downcasting.";
+
+      l1t::HGCalTriggerCell triggerCell(
+          reco::LeafCandidate::LorentzVector(), static_cast<int>(tc_compressed_value), 0, 0, 0, tc_id);
+
+      if (tc_compressed_code > std::numeric_limits<uint32_t>::max())
+        edm::LogWarning("CompressedValueDowncasting") << "Compressed code cannot fit into 32-bit word. Downcasting.";
+
+      triggerCell.setCompressedCharge(static_cast<uint32_t>(tc_compressed_code));
       triggerCell.setUncompressedCharge(tc_value);
       GlobalPoint point = geometry()->getTriggerCellPosition(tc_id);
 

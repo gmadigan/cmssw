@@ -66,12 +66,12 @@ namespace edm {
     }
 
   private:
-    typename BASE::ItemType getNextItemType() final;
+    typename BASE::ItemTypeInfo getNextItemType() final;
     virtual void initialize(EventID& id, TimeValue_t& time, TimeValue_t& interval);
     virtual bool setRunAndEventInfo(EventID& id, TimeValue_t& time, EventAuxiliary::ExperimentType& etype) = 0;
     virtual bool noFiles() const;
     virtual size_t fileIndex() const;
-    void beginJob() override;
+    void beginJob(ProductRegistry const&) override;
 
     std::shared_ptr<LuminosityBlockAuxiliary> readLuminosityBlockAuxiliary_() override;
     std::shared_ptr<RunAuxiliary> readRunAuxiliary_() override;

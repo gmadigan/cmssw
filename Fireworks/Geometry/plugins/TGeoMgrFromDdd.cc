@@ -43,8 +43,12 @@
 #include "Math/GenVector/RotationX.h"
 #include "Math/GenVector/RotationZ.h"
 
-#include "CLHEP/Units/GlobalSystemOfUnits.h"
+#include <CLHEP/Units/SystemOfUnits.h>
 #include <cmath>
+#include <sstream>
+
+using CLHEP::cm;
+using CLHEP::deg;
 
 class TGeoMgrFromDdd : public edm::ESProducer {
 public:
@@ -138,8 +142,8 @@ TGeoMgrFromDdd::ReturnType TGeoMgrFromDdd::produce(const DisplayGeomRecord& iRec
     gGeoIdentity = new TGeoIdentity("Identity");
   }
 
-  std::cout << "about to initialize the DDCompactView walker"
-            << " with a root node " << viewH->root() << std::endl;
+  edm::LogVerbatim("TGeoMgrFromDdd") << "about to initialize the DDCompactView walker with a root node "
+                                     << viewH->root() << std::endl;
 
   auto walker = viewH->walker();
   auto info = walker.current();
@@ -170,10 +174,12 @@ TGeoMgrFromDdd::ReturnType TGeoMgrFromDdd::produce(const DisplayGeomRecord& iRec
     auto info = walker.current();
 
     if (m_verbose) {
-      std::cout << "parentStack of size " << parentStack.size() << std::endl;
+      edm::LogVerbatim("TGeoMgrFromDdd") << "parentStack of size " << parentStack.size() << " info " << &info
+                                         << " first " << &(info.first) << " second " << info.second << " Name "
+                                         << info.first.name();
       auto num = (info.second != nullptr) ? info.second->copyno() : 0;
-      std::cout << info.first.name() << " " << num << " " << DDSolidShapesName::name(info.first.solid().shape())
-                << std::endl;
+      edm::LogVerbatim("TGeoMgrFromDdd") << info.first.name() << " " << num << " "
+                                         << DDSolidShapesName::name(info.first.solid().shape());
     }
 
     std::string name = m_fullname ? info.first.name().fullname() : info.first.name().name();
@@ -234,8 +240,9 @@ TGeoMgrFromDdd::ReturnType TGeoMgrFromDdd::produce(const DisplayGeomRecord& iRec
 //==============================================================================
 
 TGeoShape* TGeoMgrFromDdd::createShape(const std::string& iName, const DDSolid& iSolid) {
-  edm::LogVerbatim("TGeoMgrFromDdd") << "createShape with name: " << iName
-                                     << " and solid: " << iSolid.name().fullname();
+  if (m_verbose)
+    edm::LogVerbatim("TGeoMgrFromDdd") << "createShape with name: " << iName
+                                       << " and solid: " << iSolid.name().fullname();
 
   DDBase<DDName, DDI::Solid*>::def_type defined(iSolid.isDefined());
   if (!defined.first)
@@ -246,6 +253,12 @@ TGeoShape* TGeoMgrFromDdd::createShape(const std::string& iName, const DDSolid& 
   TGeoShape* rSolid = nameToShape_[iName];
   if (rSolid == nullptr) {
     const std::vector<double>& params = iSolid.parameters();
+    if (m_verbose) {
+      std::ostringstream st1;
+      for (const double& par : params)
+        st1 << " : " << par;
+      edm::LogVerbatim("TGeoMgrFromDdd") << params.size() << " Parameters" << st1.str();
+    }
     switch (iSolid.shape()) {
       case DDSolidShape::ddbox:
         rSolid = new TGeoBBox(iName.c_str(), params[0] / cm, params[1] / cm, params[2] / cm);
@@ -584,15 +597,17 @@ TGeoShape* TGeoMgrFromDdd::createShape(const std::string& iName, const DDSolid& 
     edm::LogError("TGeoMgrFromDdd") << "COULD NOT MAKE " << iName << " of a shape " << iSolid;
   }
 
-  edm::LogVerbatim("TGeoMgrFromDdd") << "solid " << iName << " has been created.";
+  if (m_verbose)
+    edm::LogVerbatim("TGeoMgrFromDdd") << "solid " << iName << " has been created.";
 
   return rSolid;
 }
 
 TGeoVolume* TGeoMgrFromDdd::createVolume(const std::string& iName, const DDSolid& iSolid, const DDMaterial& iMaterial) {
-  edm::LogVerbatim("TGeoMgrFromDdd") << "createVolume with name: " << iName
-                                     << " and solid: " << iSolid.name().fullname() << " and material "
-                                     << iMaterial.name().fullname();
+  if (m_verbose)
+    edm::LogVerbatim("TGeoMgrFromDdd") << "createVolume with name: " << iName
+                                       << " and solid: " << iSolid.name().fullname() << " and material "
+                                       << iMaterial.name().fullname();
   TGeoVolume* v = nameToVolume_[iName];
   if (v == nullptr) {
     TGeoShape* solid =
@@ -614,18 +629,23 @@ TGeoVolume* TGeoMgrFromDdd::createVolume(const std::string& iName, const DDSolid
 
 TGeoMaterial* TGeoMgrFromDdd::createMaterial(const DDMaterial& iMaterial) {
   std::string mat_name = m_fullname ? iMaterial.name().fullname() : iMaterial.name().name();
-  edm::LogVerbatim("TGeoMgrFromDdd") << "createMateriale with name: " << mat_name;
+  if (m_verbose)
+    edm::LogVerbatim("TGeoMgrFromDdd") << "createMaterial with name: " << mat_name;
   TGeoMaterial* mat = nameToMaterial_[mat_name];
 
   if (mat == nullptr) {
     if (iMaterial.noOfConstituents() > 0) {
-      TGeoMixture* mix = new TGeoMixture(mat_name.c_str(), iMaterial.noOfConstituents(), iMaterial.density() * cm3 / g);
+      TGeoMixture* mix =
+          new TGeoMixture(mat_name.c_str(), iMaterial.noOfConstituents(), iMaterial.density() * CLHEP::cm3 / CLHEP::g);
       for (int i = 0; i < iMaterial.noOfConstituents(); ++i) {
         mix->AddElement(createMaterial(iMaterial.constituent(i).first), iMaterial.constituent(i).second);
       }
       mat = mix;
     } else {
-      mat = new TGeoMaterial(mat_name.c_str(), iMaterial.a() * mole / g, iMaterial.z(), iMaterial.density() * cm3 / g);
+      mat = new TGeoMaterial(mat_name.c_str(),
+                             iMaterial.a() * CLHEP::mole / CLHEP::g,
+                             iMaterial.z(),
+                             iMaterial.density() * CLHEP::cm3 / CLHEP::g);
     }
     nameToMaterial_[mat_name] = mat;
   }

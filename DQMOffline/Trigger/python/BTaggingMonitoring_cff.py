@@ -49,7 +49,6 @@ BTagMu_AK4DiJet110_Mu5 = hltBTVmonitoring.clone(
     histoPSet = dict(jetPtBinning = [0,90,100,110,120,130,150,200,400,700,1000,1500,3000])
 )
 
-
 BTagMu_AK4DiJet170_Mu5 = hltBTVmonitoring.clone(
     FolderName = 'HLT/BTV/BTagMu_DiJet/BTagMu_AK4DiJet170_Mu5',
     nmuons = 1,
@@ -60,7 +59,6 @@ BTagMu_AK4DiJet170_Mu5 = hltBTVmonitoring.clone(
     numGenericTriggerEventPSet = dict(hltPaths = ['HLT_BTagMu_AK4DiJet170_Mu5_v*']),
     histoPSet = dict(jetPtBinning = [0,150,160,170,180,190,200,400,700,1000,1500,3000])
 )
-
 
 BTagMu_AK4Jet300_Mu5 = hltBTVmonitoring.clone(
     FolderName = 'HLT/BTV/BTagMu_Jet/BTagMu_AK4Jet300_Mu5',
@@ -73,16 +71,16 @@ BTagMu_AK4Jet300_Mu5 = hltBTVmonitoring.clone(
     histoPSet = dict(jetPtBinning = [0,250,280,300,320,360,400,700,1000,1500,3000])
 )
 
-
 #BTagMu AK8
 BTagMu_AK8DiJet170_Mu5 = hltBTVmonitoring.clone(
     FolderName = 'HLT/BTV/BTagMu_DiJet/BTagMu_AK8DiJet170_Mu5',
     nmuons = 1,
     nelectrons = 0,
     njets = 2,
-    jets = "ak8PFJetsPuppi",
+    jets = "slimmedJetsAK8",
     muoSelection = 'pt>3 & abs(eta)<2.4 & isPFMuon & isGlobalMuon  & innerTrack.hitPattern.trackerLayersWithMeasurement>5 & innerTrack.hitPattern.numberOfValidPixelHits>0 & globalTrack.hitPattern.numberOfValidMuonHits>0 & globalTrack.normalizedChi2<10',
     jetSelection = 'pt>150 & abs(eta)<2.4',
+    btagAlgos = ["pfParticleNetFromMiniAODAK8DiscriminatorsJetTags:HbbvsQCD"],
     numGenericTriggerEventPSet = dict(hltPaths = ['HLT_BTagMu_AK8DiJet170_Mu5_v*']),
     histoPSet = dict(jetPtBinning = [0,150,160,170,180,190,200,400,700,1000,1500,3000])
 )
@@ -93,9 +91,10 @@ BTagMu_AK8Jet300_Mu5 = hltBTVmonitoring.clone(
     nmuons = 1,
     nelectrons = 0,
     njets = 1,
-    jets = "ak8PFJetsPuppi",
+    jets = "slimmedJetsAK8",
     muoSelection = 'pt>3 & abs(eta)<2.4 & isPFMuon & isGlobalMuon  & innerTrack.hitPattern.trackerLayersWithMeasurement>5 & innerTrack.hitPattern.numberOfValidPixelHits>0 & globalTrack.hitPattern.numberOfValidMuonHits>0 & globalTrack.normalizedChi2<10',
     jetSelection = 'pt>250 & abs(eta)<2.4',
+    btagAlgos = ["pfParticleNetFromMiniAODAK8DiscriminatorsJetTags:HbbvsQCD"],
     numGenericTriggerEventPSet = dict(hltPaths = ['HLT_BTagMu_AK8Jet300_Mu5_v*']),
     histoPSet = dict(jetPtBinning = [0,250,280,300,320,360,400,700,1000,1500,3000])
 )
@@ -106,15 +105,16 @@ BTagMu_AK8Jet170_DoubleMu5 = hltBTVmonitoring.clone(
     nmuons = 2,
     nelectrons = 0,
     njets = 1,
-    jets = "ak8PFJetsPuppi",
+    jets = "slimmedJetsAK8",
     muoSelection = 'pt>7 & abs(eta)<2.4 & isPFMuon & isGlobalMuon & innerTrack.hitPattern.numberOfValidTrackerHits>7 & innerTrack.hitPattern.numberOfValidPixelHits>0 & globalTrack.hitPattern.numberOfValidMuonHits>0 & numberOfMatchedStations>1 &globalTrack.normalizedChi2<10',
     jetSelection = 'pt>150 & abs(eta)<2.4',
+    btagAlgos = ["pfParticleNetFromMiniAODAK8DiscriminatorsJetTags:HbbvsQCD"],
     numGenericTriggerEventPSet = dict(hltPaths = ['HLT_BTagMu_AK8Jet170_DoubleMu5_v*']),
     histoPSet = dict(jetPtBinning = [0,150,160,170,180,190,200,400,700,1000,1500,3000])
 )
 
 # PFJet AK4
-PFJet40 = hltBTVmonitoring.clone(
+BTagMonitor_PFJet40 = hltBTVmonitoring.clone(
     FolderName = 'HLT/BTV/PFJet/PFJet40',
     nmuons = 0,
     nelectrons = 0,
@@ -126,20 +126,21 @@ PFJet40 = hltBTVmonitoring.clone(
 )
 
 # PFJet AK8
-AK8PFJet40 = hltBTVmonitoring.clone(
+BTagMonitor_AK8PFJet40 = hltBTVmonitoring.clone(
     FolderName = 'HLT/BTV/PFJet/AK8PFJet40',
     nmuons = 0,
     nelectrons = 0,
     njets = 1,
-    jets = "ak8PFJetsPuppi",
+    jets = "slimmedJetsAK8",
     jetSelection = 'pt>30 & abs(eta)<2.4',
     bjetSelection = 'pt>20 & abs(eta)<2.4',
+    btagAlgos = ["pfParticleNetFromMiniAODAK8DiscriminatorsJetTags:HbbvsQCD"],
     numGenericTriggerEventPSet = dict(hltPaths = ['HLT_AK8PFJet40_v*']),
     histoPSet = dict(jetPtBinning = [0,30,35,40,45,50,60,70,100,150,200,400,700,1000,1500,3000])
 )
 
 # PFJetFwd AK4
-PFJetFwd40 = hltBTVmonitoring.clone(
+BTagMonitor_PFJetFwd40 = hltBTVmonitoring.clone(
     FolderName = 'HLT/BTV/PFJet/PFJetFwd40',
     nmuons = 0,
     nelectrons = 0,
@@ -156,12 +157,12 @@ PFJetFwd40 = hltBTVmonitoring.clone(
 )
 
 # PFJetFwd AK8
-AK8PFJetFwd40 = hltBTVmonitoring.clone(
+BTagMonitor_AK8PFJetFwd40 = hltBTVmonitoring.clone(
     FolderName = 'HLT/BTV/PFJet/AK8PFJetFwd40',
     nmuons = 0,
     nelectrons = 0,
     njets = 1,
-    jets = "ak8PFJetsPuppi",
+    jets = "slimmedJetsAK8",
     jetSelection = 'pt>30 & abs(eta)>2.7 & abs(eta)<5.0',
     bjetSelection = 'pt>20 & abs(eta)>2.7 & abs(eta)<5.0',
     numGenericTriggerEventPSet = dict(hltPaths = ['HLT_AK8PFJetFwd40_v*']),
@@ -187,9 +188,13 @@ btagMonitorHLT = cms.Sequence(
   + BTagMu_AK8Jet300_Mu5
 )
 
+# in the case of PbPb remove the following paths as that requires pfMassDecorrelatedParticleNetDiscriminatorsJetTags
+from Configuration.Eras.Modifier_pp_on_PbPb_run3_cff import pp_on_PbPb_run3
+pp_on_PbPb_run3.toReplaceWith(btagMonitorHLT,btagMonitorHLT.copyAndExclude([BTagMu_AK8DiJet170_Mu5,BTagMu_AK8Jet300_Mu5,BTagMu_AK8Jet170_DoubleMu5,BTagMonitor_AK8PFJet40]))
+
 btvHLTDQMSourceExtra = cms.Sequence(
-    PFJet40
-  + AK8PFJet40
-  + PFJetFwd40
-  + AK8PFJetFwd40
+    BTagMonitor_PFJet40
+  + BTagMonitor_AK8PFJet40
+  + BTagMonitor_PFJetFwd40
+  + BTagMonitor_AK8PFJetFwd40
 )

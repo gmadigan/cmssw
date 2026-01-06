@@ -1,19 +1,27 @@
+// user includes
+#include "CommonTools/Statistics/interface/ChiSquaredProbability.h"
 #include "DQMOffline/RecoB/plugins/PrimaryVertexMonitor.h"
-#include "FWCore/ServiceRegistry/interface/Service.h"
 #include "FWCore/Framework/interface/MakerMacros.h"
+#include "FWCore/MessageLogger/interface/MessageLogger.h"
+#include "FWCore/ServiceRegistry/interface/Service.h"
 #include "FWCore/Utilities/interface/isFinite.h"
 
-#include "CommonTools/Statistics/interface/ChiSquaredProbability.h"
-
-#include "FWCore/MessageLogger/interface/MessageLogger.h"
-
+// ROOT includes
 #include "TMath.h"
+
+// system includes
+#include <fmt/format.h>
 
 using namespace reco;
 using namespace edm;
 
 PrimaryVertexMonitor::PrimaryVertexMonitor(const edm::ParameterSet& pSet)
-    : conf_(pSet),
+    : vertexInputTag_(pSet.getParameter<InputTag>("vertexLabel")),
+      beamSpotInputTag_(pSet.getParameter<InputTag>("beamSpotLabel")),
+      vertexToken_(consumes<reco::VertexCollection>(vertexInputTag_)),
+      scoreToken_(consumes<VertexScore>(vertexInputTag_)),
+      beamspotToken_(consumes<reco::BeamSpot>(beamSpotInputTag_)),
+      conf_(pSet),
       TopFolderName_(pSet.getParameter<std::string>("TopFolderName")),
       AlignmentLabel_(pSet.getParameter<std::string>("AlignmentLabel")),
       ndof_(pSet.getParameter<int>("ndof")),
@@ -34,33 +42,12 @@ PrimaryVertexMonitor::PrimaryVertexMonitor(const edm::ParameterSet& pSet)
       weight(nullptr),
       chi2ndf(nullptr),
       chi2prob(nullptr),
-      dxy(nullptr),
-      dxy2(nullptr),
-      dz(nullptr),
-      dxyErr(nullptr),
-      dzErr(nullptr),
+      trackpt(nullptr),
       phi_pt1(nullptr),
       eta_pt1(nullptr),
       phi_pt10(nullptr),
       eta_pt10(nullptr),
-      dxyVsPhi_pt1(nullptr),
-      dzVsPhi_pt1(nullptr),
-      dxyVsEta_pt1(nullptr),
-      dzVsEta_pt1(nullptr),
-      dxyVsEtaVsPhi_pt1(nullptr),
-      dzVsEtaVsPhi_pt1(nullptr),
-      dxyVsPhi_pt10(nullptr),
-      dzVsPhi_pt10(nullptr),
-      dxyVsEta_pt10(nullptr),
-      dzVsEta_pt10(nullptr),
-      dxyVsEtaVsPhi_pt10(nullptr),
-      dzVsEtaVsPhi_pt10(nullptr) {
-  vertexInputTag_ = pSet.getParameter<InputTag>("vertexLabel");
-  beamSpotInputTag_ = pSet.getParameter<InputTag>("beamSpotLabel");
-  vertexToken_ = consumes<reco::VertexCollection>(vertexInputTag_);
-  scoreToken_ = consumes<VertexScore>(vertexInputTag_);
-  beamspotToken_ = consumes<reco::BeamSpot>(beamSpotInputTag_);
-}
+      dxy2(nullptr) {}
 
 // -- BeginRun
 //---------------------------------------------------------------------------------//
@@ -76,9 +63,9 @@ void PrimaryVertexMonitor::bookHistograms(DQMStore::IBooker& iBooker, edm::Run c
   iBooker.setCurrentFolder(dqmLabel);
 
   //   xPos = iBooker.book1D ("xPos","x Coordinate" ,100, -0.1, 0.1);
-
-  nbvtx = iBooker.book1D("vtxNbr", "Reconstructed Vertices in Event", 80, -0.5, 79.5);
-  nbgvtx = iBooker.book1D("goodvtxNbr", "Reconstructed Good Vertices in Event", 80, -0.5, 79.5);
+  auto maxPU = conf_.getParameter<double>("PUMax");
+  nbvtx = iBooker.book1D("vtxNbr", "Reconstructed Vertices in Event", maxPU, -0.5, maxPU - 0.5);
+  nbgvtx = iBooker.book1D("goodvtxNbr", "Reconstructed Good Vertices in Event", maxPU, -0.5, maxPU - 0.5);
 
   // to be configured each year...
   auto vposx = conf_.getParameter<double>("Xpos");
@@ -158,8 +145,8 @@ void PrimaryVertexMonitor::bookHistograms(DQMStore::IBooker& iBooker, edm::Run c
   bsSigmaZ = iBooker.book1D("bsSigmaZ", "BeamSpot sigmaZ", 100, 0., 10.);
   bsDxdz = iBooker.book1D("bsDxdz", "BeamSpot dxdz", 100, -0.0003, 0.0003);
   bsDydz = iBooker.book1D("bsDydz", "BeamSpot dydz", 100, -0.0003, 0.0003);
-  bsBeamWidthX = iBooker.book1D("bsBeamWidthX", "BeamSpot BeamWidthX", 100, 0., 100.);
-  bsBeamWidthY = iBooker.book1D("bsBeamWidthY", "BeamSpot BeamWidthY", 100, 0., 100.);
+  bsBeamWidthX = iBooker.book1D("bsBeamWidthX", "BeamSpot BeamWidthX", 500, 0., 15.);
+  bsBeamWidthY = iBooker.book1D("bsBeamWidthY", "BeamSpot BeamWidthY", 500, 0., 15.);
   bsType = iBooker.book1D("bsType", "BeamSpot type", 4, -1.5, 2.5);
   bsType->setBinLabel(1, "Unknown");
   bsType->setBinLabel(2, "Fake");
@@ -178,19 +165,17 @@ void PrimaryVertexMonitor::bookHistograms(DQMStore::IBooker& iBooker, edm::Run c
   double DxyMin = conf_.getParameter<double>("DxyMin");
   double DxyMax = conf_.getParameter<double>("DxyMax");
 
-  int DzBin = conf_.getParameter<int>("DzBin");
-  double DzMin = conf_.getParameter<double>("DzMin");
-  double DzMax = conf_.getParameter<double>("DzMax");
-
   int PhiBin = conf_.getParameter<int>("PhiBin");
-  int PhiBin2D = conf_.getParameter<int>("PhiBin2D");
   double PhiMin = conf_.getParameter<double>("PhiMin");
   double PhiMax = conf_.getParameter<double>("PhiMax");
 
   int EtaBin = conf_.getParameter<int>("EtaBin");
-  int EtaBin2D = conf_.getParameter<int>("EtaBin2D");
   double EtaMin = conf_.getParameter<double>("EtaMin");
   double EtaMax = conf_.getParameter<double>("EtaMax");
+
+  int PtBin = conf_.getParameter<int>("PtBin");
+  double PtMin = conf_.getParameter<double>("PtMin");
+  double PtMax = conf_.getParameter<double>("PtMax");
 
   ntracks = iBooker.book1D("ntracks", "number of PV tracks (p_{T} > 1 GeV)", TKNoBin, TKNoMin, TKNoMax);
   ntracks->setAxisTitle("Number of PV Tracks (p_{T} > 1 GeV) per Event", 1);
@@ -204,11 +189,16 @@ void PrimaryVertexMonitor::bookHistograms(DQMStore::IBooker& iBooker, edm::Run c
   chi2ndf = iBooker.book1D("chi2ndf", "PV tracks (p_{T} > 1 GeV) #chi^{2}/ndof", 100, 0., 20.);
   chi2prob = iBooker.book1D("chi2prob", "PV tracks (p_{T} > 1 GeV) #chi^{2} probability", 100, 0., 1.);
 
-  dxy = iBooker.book1D("dxy", "PV tracks (p_{T} > 1 GeV) d_{xy} (#mum)", DxyBin, DxyMin, DxyMax);
   dxy2 = iBooker.book1D("dxyzoom", "PV tracks (p_{T} > 1 GeV) d_{xy} (#mum)", DxyBin, DxyMin / 5., DxyMax / 5.);
-  dxyErr = iBooker.book1D("dxyErr", "PV tracks (p_{T} > 1 GeV) d_{xy} error (#mum)", 100, 0., 2000.);
-  dz = iBooker.book1D("dz", "PV tracks (p_{T} > 1 GeV) d_{z} (#mum)", DzBin, DzMin, DzMax);
-  dzErr = iBooker.book1D("dzErr", "PV tracks (p_{T} > 1 GeV) d_{z} error(#mum)", 100, 0., 10000.);
+
+  trackpt = pvMonitor::makeTH1IfLog(iBooker,
+                                    true,
+                                    false,
+                                    "pt_track",
+                                    "PV tracks p_{T};PV tracks p_{T} [GeV];#tracks",
+                                    PtBin,
+                                    log10(PtMin),
+                                    log10(PtMax));
 
   phi_pt1 = iBooker.book1D("phi_pt1", "PV tracks (p_{T} > 1 GeV) #phi; PV tracks #phi;#tracks", PhiBin, PhiMin, PhiMax);
   eta_pt1 = iBooker.book1D("eta_pt1", "PV tracks (p_{T} > 1 GeV) #eta; PV tracks #eta;#tracks", EtaBin, EtaMin, EtaMax);
@@ -217,165 +207,184 @@ void PrimaryVertexMonitor::bookHistograms(DQMStore::IBooker& iBooker, edm::Run c
   eta_pt10 =
       iBooker.book1D("eta_pt10", "PV tracks (p_{T} > 10 GeV) #phi; PV tracks #eta;#tracks", EtaBin, EtaMin, EtaMax);
 
-  dxyVsPhi_pt1 = iBooker.bookProfile("dxyVsPhi_pt1",
-                                     "PV tracks (p_{T} > 1 GeV) d_{xy} (#mum) VS track #phi",
-                                     PhiBin,
-                                     PhiMin,
-                                     PhiMax,
-                                     DxyBin,
-                                     DxyMin,
-                                     DxyMax,
-                                     "");
-  dxyVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 1);
-  dxyVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) d_{xy} (#mum)", 2);
+  // initialize and book the monitors;
+  dxy_pt1.varname_ = "xy";
+  dxy_pt1.pTcut_ = 1.f;
+  dxy_pt1.bookIPMonitor(iBooker, conf_);
 
-  dzVsPhi_pt1 = iBooker.bookProfile("dzVsPhi_pt1",
-                                    "PV tracks (p_{T} > 1 GeV) d_{z} (#mum) VS track #phi",
-                                    PhiBin,
-                                    PhiMin,
-                                    PhiMax,
-                                    DzBin,
-                                    DzMin,
-                                    DzMax,
-                                    "");
-  dzVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 1);
-  dzVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) d_{z} (#mum)", 2);
+  dxy_pt10.varname_ = "xy";
+  dxy_pt10.pTcut_ = 10.f;
+  dxy_pt10.bookIPMonitor(iBooker, conf_);
 
-  dxyVsEta_pt1 = iBooker.bookProfile("dxyVsEta_pt1",
-                                     "PV tracks (p_{T} > 1 GeV) d_{xy} (#mum) VS track #eta",
-                                     EtaBin,
-                                     EtaMin,
-                                     EtaMax,
-                                     DxyBin,
-                                     DxyMin,
-                                     DxyMax,
-                                     "");
-  dxyVsEta_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
-  dxyVsEta_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) d_{xy} (#mum)", 2);
+  dz_pt1.varname_ = "z";
+  dz_pt1.pTcut_ = 1.f;
+  dz_pt1.bookIPMonitor(iBooker, conf_);
 
-  dzVsEta_pt1 = iBooker.bookProfile("dzVsEta_pt1",
-                                    "PV tracks (p_{T} > 1 GeV) d_{z} (#mum) VS track #eta",
-                                    EtaBin,
-                                    EtaMin,
-                                    EtaMax,
-                                    DzBin,
-                                    DzMin,
-                                    DzMax,
-                                    "");
-  dzVsEta_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
-  dzVsEta_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) d_{z} (#mum)", 2);
+  dz_pt10.varname_ = "z";
+  dz_pt10.pTcut_ = 10.f;
+  dz_pt10.bookIPMonitor(iBooker, conf_);
+}
 
-  dxyVsEtaVsPhi_pt1 = iBooker.bookProfile2D("dxyVsEtaVsPhi_pt1",
-                                            "PV tracks (p_{T} > 1 GeV) d_{xy} (#mum) VS track #eta VS track #phi",
-                                            EtaBin2D,
-                                            EtaMin,
-                                            EtaMax,
-                                            PhiBin2D,
-                                            PhiMin,
-                                            PhiMax,
-                                            DxyBin,
-                                            DxyMin,
-                                            DxyMax,
-                                            "");
-  dxyVsEtaVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
-  dxyVsEtaVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 2);
-  dxyVsEtaVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) d_{xy} (#mum)", 3);
+void PrimaryVertexMonitor::IPMonitoring::bookIPMonitor(DQMStore::IBooker& iBooker, const edm::ParameterSet& config) {
+  int VarBin = config.getParameter<int>(fmt::format("D{}Bin", varname_));
+  double VarMin = config.getParameter<double>(fmt::format("D{}Min", varname_));
+  double VarMax = config.getParameter<double>(fmt::format("D{}Max", varname_));
 
-  dzVsEtaVsPhi_pt1 = iBooker.bookProfile2D("dzVsEtaVsPhi_pt1",
-                                           "PV tracks (p_{T} > 1 GeV) d_{z} (#mum) VS track #eta VS track #phi",
-                                           EtaBin2D,
-                                           EtaMin,
-                                           EtaMax,
-                                           PhiBin2D,
-                                           PhiMin,
-                                           PhiMax,
-                                           DzBin,
-                                           DzMin,
-                                           DzMax,
-                                           "");
-  dzVsEtaVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
-  dzVsEtaVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 2);
-  dzVsEtaVsPhi_pt1->setAxisTitle("PV track (p_{T} > 1 GeV) d_{z} (#mum)", 3);
+  PhiBin_ = config.getParameter<int>("PhiBin");
+  PhiMin_ = config.getParameter<double>("PhiMin");
+  PhiMax_ = config.getParameter<double>("PhiMax");
+  int PhiBin2D = config.getParameter<int>("PhiBin2D");
 
-  dxyVsPhi_pt10 = iBooker.bookProfile("dxyVsPhi_pt10",
-                                      "PV tracks (p_{T} > 10 GeV) d_{xy} (#mum) VS track #phi",
-                                      PhiBin,
-                                      PhiMin,
-                                      PhiMax,
-                                      DxyBin,
-                                      DxyMin,
-                                      DxyMax,
-                                      "");
-  dxyVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #phi", 1);
-  dxyVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) d_{xy} (#mum)", 2);
+  EtaBin_ = config.getParameter<int>("EtaBin");
+  EtaMin_ = config.getParameter<double>("EtaMin");
+  EtaMax_ = config.getParameter<double>("EtaMax");
+  int EtaBin2D = config.getParameter<int>("EtaBin2D");
 
-  dzVsPhi_pt10 = iBooker.bookProfile("dzVsPhi_pt10",
-                                     "PV tracks (p_{T} > 10 GeV) d_{z} (#mum) VS track #phi",
-                                     PhiBin,
-                                     PhiMin,
-                                     PhiMax,
-                                     DzBin,
-                                     DzMin,
-                                     DzMax,
-                                     "");
-  dzVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #phi", 1);
-  dzVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) d_{z} (#mum)", 2);
+  PtBin_ = config.getParameter<int>("PtBin");
+  PtMin_ = config.getParameter<double>("PtMin") * pTcut_;
+  PtMax_ = config.getParameter<double>("PtMax") * pTcut_;
 
-  dxyVsEta_pt10 = iBooker.bookProfile("dxyVsEta_pt10",
-                                      "PV tracks (p_{T} > 10 GeV) d_{xy} (#mum) VS track #eta",
-                                      EtaBin,
-                                      EtaMin,
-                                      EtaMax,
-                                      DxyBin,
-                                      DxyMin,
-                                      DxyMax,
-                                      "");
-  dxyVsEta_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #eta", 1);
-  dxyVsEta_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) d_{xy} (#mum)", 2);
+  // 1D variables
 
-  dzVsEta_pt10 = iBooker.bookProfile("dzVsEta_pt10",
-                                     "PV tracks (p_{T} > 10 GeV) d_{z} (#mum) VS track #eta",
-                                     EtaBin,
-                                     EtaMin,
-                                     EtaMax,
-                                     DzBin,
-                                     DzMin,
-                                     DzMax,
-                                     "");
-  dzVsEta_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #eta", 1);
-  dzVsEta_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) d_{z} (#mum)", 2);
+  IP_ = iBooker.book1D(fmt::format("d{}_pt{}", varname_, pTcut_),
+                       fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_),
+                       VarBin,
+                       VarMin,
+                       VarMax);
 
-  dxyVsEtaVsPhi_pt10 = iBooker.bookProfile2D("dxyVsEtaVsPhi_pt10",
-                                             "PV tracks (p_{T} > 10 GeV) d_{xy} (#mum) VS track #eta VS track #phi",
-                                             EtaBin2D,
-                                             EtaMin,
-                                             EtaMax,
-                                             PhiBin2D,
-                                             PhiMin,
-                                             PhiMax,
-                                             DxyBin,
-                                             DxyMin,
-                                             DxyMax,
-                                             "");
-  dxyVsEtaVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #eta", 1);
-  dxyVsEtaVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #phi", 2);
-  dxyVsEtaVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) d_{xy} (#mum)", 3);
+  IPErr_ = iBooker.book1D(fmt::format("d{}Err_pt{}", varname_, pTcut_),
+                          fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_),
+                          100,
+                          0.,
+                          (varname_.find("xy") != std::string::npos) ? 2000. : 10000.);
 
-  dzVsEtaVsPhi_pt10 = iBooker.bookProfile2D("dzVsEtaVsPhi_pt10",
-                                            "PV tracks (p_{T} > 10 GeV) d_{z} (#mum) VS track #eta VS track #phi",
-                                            EtaBin2D,
-                                            EtaMin,
-                                            EtaMax,
-                                            PhiBin2D,
-                                            PhiMin,
-                                            PhiMax,
-                                            DzBin,
-                                            DzMin,
-                                            DzMax,
-                                            "");
-  dzVsEtaVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #eta", 1);
-  dzVsEtaVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) #phi", 2);
-  dzVsEtaVsPhi_pt10->setAxisTitle("PV track (p_{T} > 10 GeV) d_{z} (#mum)", 3);
+  IPPull_ = iBooker.book1D(
+      fmt::format("d{}Pull_pt{}", varname_, pTcut_),
+      fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}}/#sigma_{{d_{{{}}}}}", pTcut_, varname_, varname_),
+      100,
+      -5.,
+      5.);
+
+  // IP profiles
+
+  IPVsPhi_ = iBooker.bookProfile(fmt::format("d{}VsPhi_pt{}", varname_, pTcut_),
+                                 fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track #phi", pTcut_, varname_),
+                                 PhiBin_,
+                                 PhiMin_,
+                                 PhiMax_,
+                                 VarBin,
+                                 VarMin,
+                                 VarMax,
+                                 "");
+  IPVsPhi_->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 1);
+  IPVsPhi_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_), 2);
+
+  IPVsEta_ = iBooker.bookProfile(fmt::format("d{}VsEta_pt{}", varname_, pTcut_),
+                                 fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track #eta", pTcut_, varname_),
+                                 EtaBin_,
+                                 EtaMin_,
+                                 EtaMax_,
+                                 VarBin,
+                                 VarMin,
+                                 VarMax,
+                                 "");
+  IPVsEta_->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
+  IPVsEta_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_), 2);
+
+  IPVsPt_ = pvMonitor::makeProfileIfLog(
+      iBooker,
+      true,  /* x-axis */
+      false, /* y-axis */
+      fmt::format("d{}VsPt_pt{}", varname_, pTcut_).c_str(),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track p_{{T}}", pTcut_, varname_).c_str(),
+      PtBin_,
+      log10(PtMin_),
+      log10(PtMax_),
+      VarMin,
+      VarMax,
+      "");
+  IPVsPt_->setAxisTitle("PV track (p_{T} > 1 GeV) p_{T} [GeV]", 1);
+  IPVsPt_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_), 2);
+
+  // IP error profiles
+
+  IPErrVsPhi_ =
+      iBooker.bookProfile(fmt::format("d{}ErrVsPhi_pt{}", varname_, pTcut_),
+                          fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track #phi", pTcut_, varname_),
+                          PhiBin_,
+                          PhiMin_,
+                          PhiMax_,
+                          VarBin,
+                          0.,
+                          (varname_.find("xy") != std::string::npos) ? 100. : 200.,
+                          "");
+  IPErrVsPhi_->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 1);
+  IPErrVsPhi_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_), 2);
+
+  IPErrVsEta_ =
+      iBooker.bookProfile(fmt::format("d{}ErrVsEta_pt{}", varname_, pTcut_),
+                          fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track #eta", pTcut_, varname_),
+                          EtaBin_,
+                          EtaMin_,
+                          EtaMax_,
+                          VarBin,
+                          0.,
+                          (varname_.find("xy") != std::string::npos) ? 100. : 200.,
+                          "");
+  IPErrVsEta_->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
+  IPErrVsEta_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_), 2);
+
+  IPErrVsPt_ = pvMonitor::makeProfileIfLog(
+      iBooker,
+      true,  /* x-axis */
+      false, /* y-axis */
+      fmt::format("d{}ErrVsPt_pt{}", varname_, pTcut_).c_str(),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track p_{{T}}", pTcut_, varname_).c_str(),
+      PtBin_,
+      log10(PtMin_),
+      log10(PtMax_),
+      VarMin,
+      VarMax,
+      "");
+  IPErrVsPt_->setAxisTitle("PV track (p_{T} > 1 GeV) p_{T} [GeV]", 1);
+  IPErrVsPt_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_), 2);
+
+  // 2D profiles
+
+  IPVsEtaVsPhi_ = iBooker.bookProfile2D(
+      fmt::format("d{}VsEtaVsPhi_pt{}", varname_, pTcut_),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} VS track #eta VS track #phi", pTcut_, varname_),
+      EtaBin2D,
+      EtaMin_,
+      EtaMax_,
+      PhiBin2D,
+      PhiMin_,
+      PhiMax_,
+      VarBin,
+      VarMin,
+      VarMax,
+      "");
+  IPVsEtaVsPhi_->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
+  IPVsEtaVsPhi_->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 2);
+  IPVsEtaVsPhi_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} (#mum)", pTcut_, varname_), 3);
+
+  IPErrVsEtaVsPhi_ = iBooker.bookProfile2D(
+      fmt::format("d{}ErrVsEtaVsPhi_pt{}", varname_, pTcut_),
+      fmt::format("PV tracks (p_{{T}} > {}) d_{{{}}} error VS track #eta VS track #phi", pTcut_, varname_),
+      EtaBin2D,
+      EtaMin_,
+      EtaMax_,
+      PhiBin2D,
+      PhiMin_,
+      PhiMax_,
+      VarBin,
+      0.,
+      (varname_.find("xy") != std::string::npos) ? 100. : 200.,
+      "");
+  IPErrVsEtaVsPhi_->setAxisTitle("PV track (p_{T} > 1 GeV) #eta", 1);
+  IPErrVsEtaVsPhi_->setAxisTitle("PV track (p_{T} > 1 GeV) #phi", 2);
+  IPErrVsEtaVsPhi_->setAxisTitle(fmt::format("PV tracks (p_{{T}} > {} GeV) d_{{{}}} error (#mum)", pTcut_, varname_),
+                                 3);
 }
 
 void PrimaryVertexMonitor::analyze(const edm::Event& iEvent, const edm::EventSetup& iSetup) {
@@ -391,10 +400,15 @@ void PrimaryVertexMonitor::analyze(const edm::Event& iEvent, const edm::EventSet
   //
   // check for absent products and simply "return" in that case
   //
-  if (recVtxs.isValid() == false || beamSpotHandle.isValid() == false) {
-    edm::LogWarning("PrimaryVertexMonitor")
-        << " Some products not available in the event: VertexCollection " << vertexInputTag_ << " " << recVtxs.isValid()
-        << " BeamSpot " << beamSpotInputTag_ << " " << beamSpotHandle.isValid() << ". Skipping plots for this event";
+  if (!beamSpotHandle.isValid()) {
+    edm::LogWarning("PrimaryVertexMonitor") << " Some products not available in the event: BeamSpot ("
+                                            << beamSpotInputTag_ << "). Skipping plots for this event.";
+    return;
+  }
+
+  if (!recVtxs.isValid()) {
+    edm::LogWarning("PrimaryVertexMonitor") << " Some products not available in the event: VertexCollection ("
+                                            << vertexInputTag_ << "). Skipping plots for this event.";
     return;
   }
 
@@ -479,6 +493,8 @@ void PrimaryVertexMonitor::pvTracksPlots(const Vertex& v) {
       continue;
 
     float pt = (**t).pt();
+    trackpt->Fill(pt);
+
     if (pt < 1.)
       continue;
 
@@ -498,35 +514,79 @@ void PrimaryVertexMonitor::pvTracksPlots(const Vertex& v) {
     sumPT += pt * pt;
 
     // fill MEs
-    weight->Fill(w);
-    chi2ndf->Fill(chi2NDF);
-    chi2prob->Fill(chi2Prob);
-    dxy->Fill(Dxy);
-    dxy2->Fill(Dxy);
-    dz->Fill(Dz);
-    dxyErr->Fill(DxyErr);
-    dzErr->Fill(DzErr);
     phi_pt1->Fill(phi);
     eta_pt1->Fill(eta);
 
-    dxyVsPhi_pt1->Fill(phi, Dxy);
-    dzVsPhi_pt1->Fill(phi, Dz);
-    dxyVsEta_pt1->Fill(eta, Dxy);
-    dzVsEta_pt1->Fill(eta, Dz);
-    dxyVsEtaVsPhi_pt1->Fill(eta, phi, Dxy);
-    dzVsEtaVsPhi_pt1->Fill(eta, phi, Dz);
+    weight->Fill(w);
+    chi2ndf->Fill(chi2NDF);
+    chi2prob->Fill(chi2Prob);
+    dxy2->Fill(Dxy);
+
+    // dxy pT>1
+
+    dxy_pt1.IP_->Fill(Dxy);
+    dxy_pt1.IPVsPhi_->Fill(phi, Dxy);
+    dxy_pt1.IPVsEta_->Fill(eta, Dxy);
+    dxy_pt1.IPVsPt_->Fill(pt, Dxy);
+    dxy_pt1.IPVsEtaVsPhi_->Fill(eta, phi, Dxy);
+
+    dxy_pt1.IPErr_->Fill(DxyErr);
+    dxy_pt1.IPPull_->Fill(Dxy / DxyErr);
+    dxy_pt1.IPErrVsPhi_->Fill(phi, DxyErr);
+    dxy_pt1.IPErrVsEta_->Fill(eta, DxyErr);
+    dxy_pt1.IPErrVsPt_->Fill(pt, DxyErr);
+    dxy_pt1.IPErrVsEtaVsPhi_->Fill(eta, phi, DxyErr);
+
+    // dz pT>1
+
+    dz_pt1.IP_->Fill(Dz);
+    dz_pt1.IPVsPhi_->Fill(phi, Dz);
+    dz_pt1.IPVsEta_->Fill(eta, Dz);
+    dz_pt1.IPVsPt_->Fill(pt, Dz);
+    dz_pt1.IPVsEtaVsPhi_->Fill(eta, phi, Dz);
+
+    dz_pt1.IPErr_->Fill(DzErr);
+    dz_pt1.IPPull_->Fill(Dz / DzErr);
+    dz_pt1.IPErrVsPhi_->Fill(phi, DzErr);
+    dz_pt1.IPErrVsEta_->Fill(eta, DzErr);
+    dz_pt1.IPErrVsPt_->Fill(pt, DzErr);
+    dz_pt1.IPErrVsEtaVsPhi_->Fill(eta, phi, DzErr);
 
     if (pt < 10.)
       continue;
 
     phi_pt10->Fill(phi);
     eta_pt10->Fill(eta);
-    dxyVsPhi_pt10->Fill(phi, Dxy);
-    dzVsPhi_pt10->Fill(phi, Dz);
-    dxyVsEta_pt10->Fill(eta, Dxy);
-    dzVsEta_pt10->Fill(eta, Dz);
-    dxyVsEtaVsPhi_pt10->Fill(eta, phi, Dxy);
-    dzVsEtaVsPhi_pt10->Fill(eta, phi, Dz);
+
+    // dxy pT>10
+
+    dxy_pt10.IP_->Fill(Dxy);
+    dxy_pt10.IPVsPhi_->Fill(phi, Dxy);
+    dxy_pt10.IPVsEta_->Fill(eta, Dxy);
+    dxy_pt10.IPVsPt_->Fill(pt, Dxy);
+    dxy_pt10.IPVsEtaVsPhi_->Fill(eta, phi, Dxy);
+
+    dxy_pt10.IPErr_->Fill(DxyErr);
+    dxy_pt10.IPPull_->Fill(Dxy / DxyErr);
+    dxy_pt10.IPErrVsPhi_->Fill(phi, DxyErr);
+    dxy_pt10.IPErrVsEta_->Fill(eta, DxyErr);
+    dxy_pt10.IPErrVsPt_->Fill(pt, DxyErr);
+    dxy_pt10.IPErrVsEtaVsPhi_->Fill(eta, phi, DxyErr);
+
+    // dxz pT>10
+
+    dz_pt10.IP_->Fill(Dz);
+    dz_pt10.IPVsPhi_->Fill(phi, Dz);
+    dz_pt10.IPVsEta_->Fill(eta, Dz);
+    dz_pt10.IPVsPt_->Fill(pt, Dz);
+    dz_pt10.IPVsEtaVsPhi_->Fill(eta, phi, Dz);
+
+    dz_pt10.IPErr_->Fill(DzErr);
+    dz_pt10.IPPull_->Fill(Dz / DzErr);
+    dz_pt10.IPErrVsPhi_->Fill(phi, DzErr);
+    dz_pt10.IPErrVsEta_->Fill(eta, DzErr);
+    dz_pt10.IPErrVsPt_->Fill(pt, DzErr);
+    dz_pt10.IPErrVsEtaVsPhi_->Fill(eta, phi, DzErr);
   }
   ntracks->Fill(float(nTracks));
   sumpt->Fill(sumPT);
@@ -586,6 +646,40 @@ void PrimaryVertexMonitor::vertexPlots(const Vertex& v, const BeamSpot& beamSpot
       }
     }
   }
+}
+
+void PrimaryVertexMonitor::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
+  edm::ParameterSetDescription desc;
+  desc.add<std::string>("TopFolderName", "OfflinePV");
+  desc.add<std::string>("AlignmentLabel", "Alignment");
+  desc.add<int>("ndof", 4);
+  desc.add<bool>("useHPforAlignmentPlots", true);
+  desc.add<InputTag>("vertexLabel", edm::InputTag("offlinePrimaryVertices"));
+  desc.add<InputTag>("beamSpotLabel", edm::InputTag("offlineBeamSpot"));
+  desc.add<double>("PUMax", 80.0);
+  desc.add<double>("Xpos", 0.1);
+  desc.add<double>("Ypos", 0.0);
+  desc.add<int>("TkSizeBin", 100);
+  desc.add<double>("TkSizeMin", -0.5);
+  desc.add<double>("TkSizeMax", 499.5);
+  desc.add<int>("DxyBin", 100);
+  desc.add<double>("DxyMin", -5000.0);
+  desc.add<double>("DxyMax", 5000.0);
+  desc.add<int>("DzBin", 100);
+  desc.add<double>("DzMin", -2000.0);
+  desc.add<double>("DzMax", 2000.0);
+  desc.add<int>("PhiBin", 32);
+  desc.add<double>("PhiMin", -M_PI);
+  desc.add<double>("PhiMax", M_PI);
+  desc.add<int>("EtaBin", 26);
+  desc.add<double>("EtaMin", 2.5);
+  desc.add<double>("EtaMax", -2.5);
+  desc.add<int>("PtBin", 49);
+  desc.add<double>("PtMin", 1.);
+  desc.add<double>("PtMax", 50.);
+  desc.add<int>("PhiBin2D", 12);
+  desc.add<int>("EtaBin2D", 8);
+  descriptions.addWithDefaultLabel(desc);
 }
 
 //define this as a plug-in

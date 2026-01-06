@@ -14,10 +14,11 @@
 class TrackingAction;
 class CMSSteppingVerbose;
 class G4VProcess;
+class CMSG4TrackInterface;
 
 class StackingAction : public G4UserStackingAction {
 public:
-  explicit StackingAction(const TrackingAction*, const edm::ParameterSet& ps, const CMSSteppingVerbose*);
+  explicit StackingAction(const edm::ParameterSet& ps, const CMSSteppingVerbose*);
 
   ~StackingAction() override = default;
 
@@ -69,7 +70,7 @@ private:
   std::vector<const G4Region*> deadRegions;
 
   G4VSolid* worldSolid;
-  const TrackingAction* trackAction;
+  CMSG4TrackInterface* m_trackInterface;
   const CMSSteppingVerbose* steppingVerbose;
   const G4VProcess* m_Compton{nullptr};
 
@@ -79,6 +80,8 @@ private:
   const G4Region* regionMuonIron{nullptr};
   const G4Region* regionPreShower{nullptr};
   const G4Region* regionCastor{nullptr};
+  const G4Region* regionZDC{nullptr};
+  const G4Region* regionHGcal{nullptr};
   const G4Region* regionWorld{nullptr};
 
   // Russian roulette energy limits
@@ -96,6 +99,10 @@ private:
   double nRusRoPreShower;
   double gRusRoCastor;
   double nRusRoCastor;
+  double gRusRoZDC;
+  double nRusRoZDC;
+  double gRusRoHGcal;
+  double nRusRoHGcal;
   double gRusRoWorld;
   double nRusRoWorld;
   // flags

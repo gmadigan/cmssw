@@ -1,5 +1,4 @@
 #! /usr/bin/env python3
-from __future__ import print_function
 import fileinput
 import networkx as nx
 import re
@@ -135,6 +134,8 @@ for node in nodes:
     visited.add(node)
     if node in Hdg:
         stack = [(node, iter(Hdg[node]))]
+    else:
+        stack = []
     if node in Idg:
         Qdg = nx.dfs_preorder_nodes(Idg, node)
         for q in Qdg:

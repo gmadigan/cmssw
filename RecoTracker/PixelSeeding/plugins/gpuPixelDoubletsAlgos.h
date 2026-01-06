@@ -9,10 +9,10 @@
 
 #include "CUDADataFormats/TrackingRecHit/interface/TrackingRecHitsUtilities.h"
 #include "DataFormats/Math/interface/approx_atan2.h"
+#include "Geometry/CommonTopologies/interface/SimplePixelTopology.h"
 #include "HeterogeneousCore/CUDAUtilities/interface/VecArray.h"
 #include "HeterogeneousCore/CUDAUtilities/interface/cuda_assert.h"
 
-#include "Geometry/CommonTopologies/interface/SimplePixelTopology.h"
 #include "CAStructures.h"
 #include "GPUCACell.h"
 
@@ -39,11 +39,41 @@ namespace gpuPixelDoublets {
     using H = HitsConstView<TrackerTraits>;
     using T = TrackerTraits;
 
-    const uint32_t maxNumberOfDoublets_;
-    const bool doClusterCut_;
-    const bool doZ0Cut_;
-    const bool doPtCut_;
-    const bool idealConditions_;  //this is actually not used by phase2
+    CellCutsT() = default;
+
+    CellCutsT(const bool doClusterCut,
+              const bool doZ0Cut,
+              const bool doPtCut,
+              const bool idealConditions,
+              const float z0Cut,
+              const float ptCut,
+              const int minYsizeB1,
+              const int minYsizeB2,
+              const std::vector<int>& phiCutsV)
+        : doClusterCut_(doClusterCut),
+          doZ0Cut_(doZ0Cut),
+          doPtCut_(doPtCut),
+          idealConditions_(idealConditions),
+          z0Cut_(z0Cut),
+          ptCut_(ptCut),
+          minYsizeB1_(minYsizeB1),
+          minYsizeB2_(minYsizeB2) {
+      assert(phiCutsV.size() == TrackerTraits::nPairs);
+      std::copy(phiCutsV.begin(), phiCutsV.end(), &phiCuts[0]);
+    }
+
+    bool doClusterCut_;
+    bool doZ0Cut_;
+    bool doPtCut_;
+    bool idealConditions_;  //this is actually not used by phase2
+
+    float z0Cut_;
+    float ptCut_;
+
+    int minYsizeB1_;
+    int minYsizeB2_;
+
+    int phiCuts[T::nPairs];
 
     __device__ __forceinline__ bool zSizeCut(H hh, int i, int o) const {
       const uint32_t mi = hh[i].detectorIndex();
@@ -84,11 +114,11 @@ namespace gpuPixelDoublets {
       auto mes = (!innerB1) || isOuterLadder ? hh[i].clusterSizeY() : -1;
 
       if (innerB1)  // B1
-        if (mes > 0 && mes < T::minYsizeB1)
+        if (mes > 0 && mes < minYsizeB1_)
           return true;                                                                 // only long cluster  (5*8)
       bool innerB2 = (mi >= T::last_bpix1_detIndex) && (mi < T::last_bpix2_detIndex);  //FIXME number
       if (innerB2)                                                                     // B2 and F1
-        if (mes > 0 && mes < T::minYsizeB2)
+        if (mes > 0 && mes < minYsizeB2_)
           return true;
 
       return false;
@@ -97,6 +127,7 @@ namespace gpuPixelDoublets {
 
   template <typename TrackerTraits>
   __device__ __forceinline__ void doubletsFromHisto(uint32_t nPairs,
+                                                    uint32_t maxNumOfDoublets,
                                                     GPUCACellT<TrackerTraits>* cells,
                                                     uint32_t* nCells,
                                                     CellNeighborsVector<TrackerTraits>* cellNeighbors,
@@ -110,7 +141,12 @@ namespace gpuPixelDoublets {
     const bool doClusterCut = cuts.doClusterCut_;
     const bool doZ0Cut = cuts.doZ0Cut_;
     const bool doPtCut = cuts.doPtCut_;
-    const uint32_t maxNumOfDoublets = cuts.maxNumberOfDoublets_;
+
+    const float z0cut = cuts.z0Cut_;      // cm
+    const float hardPtCut = cuts.ptCut_;  // GeV
+    // cm (1 GeV track has 1 GeV/c / (e * 3.8T) ~ 87 cm radius in a 3.8T field)
+    const float minRadius = hardPtCut * 87.78f;
+    const float minRadius2T4 = 4.f * minRadius * minRadius;
 
     using PhiBinner = typename TrackingRecHitSoA<TrackerTraits>::PhiBinner;
 
@@ -184,12 +220,6 @@ namespace gpuPixelDoublets {
       auto mep = hh[i].iphi();
       auto mer = hh[i].rGlobal();
 
-      // all cuts: true if fails
-      constexpr float z0cut = TrackerTraits::z0Cut;              // cm
-      constexpr float hardPtCut = TrackerTraits::doubletHardPt;  // GeV
-      // cm (1 GeV track has 1 GeV/c / (e * 3.8T) ~ 87 cm radius in a 3.8T field)
-      constexpr float minRadius = hardPtCut * 87.78f;
-      constexpr float minRadius2T4 = 4.f * minRadius * minRadius;
       auto ptcut = [&](int j, int16_t idphi) {
         auto r2t4 = minRadius2T4;
         auto ri = mer;
@@ -204,7 +234,7 @@ namespace gpuPixelDoublets {
         return dr > TrackerTraits::maxr[pairLayerId] || dr < 0 || std::abs((mez * ro - mer * zo)) > z0cut * dr;
       };
 
-      auto iphicut = TrackerTraits::phicuts[pairLayerId];
+      auto iphicut = cuts.phiCuts[pairLayerId];
 
       auto kl = PhiBinner::bin(int16_t(mep - iphicut));
       auto kh = PhiBinner::bin(int16_t(mep + iphicut));
@@ -264,8 +294,8 @@ namespace gpuPixelDoublets {
       }
 //      #endif
 #ifdef GPU_DEBUG
-      if (tooMany > 0)
-        printf("OuterHitOfCell full for %d in layer %d/%d, %d,%d %d, %d %.3f %.3f\n",
+      if (tooMany > 0 || tot > 0)
+        printf("OuterHitOfCell for %d in layer %d/%d, %d,%d %d, %d %.3f %.3f %s\n",
                i,
                inner,
                outer,
@@ -274,7 +304,8 @@ namespace gpuPixelDoublets {
                tooMany,
                iphicut,
                TrackerTraits::minz[pairLayerId],
-               TrackerTraits::maxz[pairLayerId]);
+               TrackerTraits::maxz[pairLayerId],
+               tooMany > 0 ? "FULL!!" : "not full.");
 #endif
     }  // loop in block...
   }

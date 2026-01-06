@@ -47,7 +47,7 @@ namespace {
       for (auto iLabel = moduleLabels.begin(); iLabel != moduleLabels.end(); ++iLabel) {
         if (HLTCP.moduleEDMType(*iLabel) != "EDFilter")
           continue;
-        const std::string type = HLTCP.moduleType(*iLabel);
+        const std::string& type = HLTCP.moduleType(*iLabel);
         LogTrace("HLTTauDQMOffline") << "  " << std::distance(moduleLabels.begin(), iLabel) << " " << *iLabel << " "
                                      << type << " saveTags " << HLTCP.saveTags(*iLabel);
         if (type.find("Selector") != std::string::npos)
@@ -55,6 +55,8 @@ namespace {
         if (type == "HLTTriggerTypeFilter" || type == "HLTBool")
           continue;
         if (iLabel->find('-') == 0)  // ignore
+          continue;
+        if (type == "L2TauTagFilter")  // gives L1taus as output
           continue;
         if (type == "HLT2PhotonPFTau" || type == "HLT2ElectronPFTau" || type == "HLT2MuonPFTau" ||
             type == "HLT2PhotonTau" || type == "HLT2ElectronTau" || type == "HLT2MuonTau")
@@ -97,8 +99,9 @@ namespace {
     }
 
     bool isL3TauProducer(const HLTConfigProvider& HLTCP, const std::string& producerLabel) const {
-      const std::string type = HLTCP.moduleType(producerLabel);
-      if (type == "PFRecoTauProducer" || type == "RecoTauPiZeroUnembedder") {
+      const std::string& type = HLTCP.moduleType(producerLabel);
+      if (type == "PFRecoTauProducer" || type == "RecoTauPiZeroUnembedder" ||
+          type == "BTagProbabilityToDiscriminator") {
         LogDebug("HLTTauDQMOffline") << "Found tau producer " << type << " with label " << producerLabel
                                      << " from path " << name_;
         return true;
@@ -107,7 +110,7 @@ namespace {
     }
 
     bool isL3ElectronProducer(const HLTConfigProvider& HLTCP, const std::string& producerLabel) const {
-      const std::string type = HLTCP.moduleType(producerLabel);
+      const std::string& type = HLTCP.moduleType(producerLabel);
       if (type == "EgammaHLTPixelMatchElectronProducers") {
         LogDebug("HLTTauDQMOffline") << "Found electron producer " << type << " with label " << producerLabel
                                      << " from path " << name_;
@@ -117,7 +120,7 @@ namespace {
     }
 
     bool isL3MuonProducer(const HLTConfigProvider& HLTCP, const std::string& producerLabel) const {
-      const std::string type = HLTCP.moduleType(producerLabel);
+      const std::string& type = HLTCP.moduleType(producerLabel);
       if (type == "L3MuonCandidateProducer" || type == "L3MuonCombinedRelativeIsolationProducer") {
         LogDebug("HLTTauDQMOffline") << "Found muon producer " << type << " with label " << producerLabel
                                      << " from path " << name_;
@@ -134,6 +137,8 @@ namespace {
         return isL3TauProducer(HLTCP, pset.getParameter<edm::InputTag>("inputTag1").label());
       if (pset.exists("inputTag2"))
         return isL3TauProducer(HLTCP, pset.getParameter<edm::InputTag>("inputTag2").label());
+      if (pset.exists("taus"))
+        return isL3TauProducer(HLTCP, pset.getParameter<edm::InputTag>("taus").label());
       return false;
     }
 
@@ -257,6 +262,9 @@ namespace {
       if (getParameterSafe(HLTCP, filterName, "triggerType") == trigger::TriggerTau) {
         n.tau = getParameterSafe(HLTCP, filterName, "MinN");
       }
+    } else if (moduleType == "TauTagFilter") {
+      n.level = 3;
+      n.tau = getParameterSafe(HLTCP, filterName, "nExpected");
     } else if (moduleType == "HLT1PFJet") {
       n.level = 3;
       //const edm::ParameterSet& pset = HLTCP.modulePSet(filterName);
@@ -406,11 +414,13 @@ HLTTauDQMPath::HLTTauDQMPath(std::string pathName,
     const std::string& moduleType = HLTCP.moduleType(filterName);
 
     TauLeptonMultiplicity n = inferTauLeptonMultiplicity(HLTCP, filterName, moduleType, pathName_);
-    filterTauN_.push_back(n.tau);
-    filterElectronN_.push_back(n.electron);
-    filterMuonN_.push_back(n.muon);
-    filterMET_.push_back(n.met);
-    filterLevel_.push_back(n.level);
+    if (n.level > 0) {
+      filterTauN_.push_back(n.tau);
+      filterElectronN_.push_back(n.electron);
+      filterMuonN_.push_back(n.muon);
+      filterMET_.push_back(n.met);
+      filterLevel_.push_back(n.level);
+    }
 
 #ifdef EDM_ML_DEBUG
     ss << "\n    " << i << " " << std::get<kModuleIndex>(filterIndice) << " " << filterName << " " << moduleType

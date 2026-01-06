@@ -2,11 +2,14 @@
 # Way to use this:
 #   cmsRun g4OverlapCheckEcal_cfg.py geometry=2021 tol=0.1
 #
-#   Options for geometry 2016, 2017, 2021, 2026D88, 2026D92, 2026D93, 2026D99
+#   Options for geometry 2016, 2017, 2021, Run4D102, Run4D103, Run4D104,
+#                        Run4D108, Run4D109, Run4D110, Run4D111, Run4D112, 
+#                        Run4D113, Run4D114, Run4D115, Run4D116, Run4D117,
+#                        Run4D118, Run4D119, Run4D120, Run4D122, Run4D123
 #
 ###############################################################################
 import FWCore.ParameterSet.Config as cms
-import os, sys, imp, re
+import os, sys, importlib, re
 import FWCore.ParameterSet.VarParsing as VarParsing
 
 ####################################################################
@@ -16,9 +19,9 @@ options.register('geometry',
                  "2021",
                   VarParsing.VarParsing.multiplicity.singleton,
                   VarParsing.VarParsing.varType.string,
-                  "geometry of operations: 2016, 2017, 2021, 2026D88, 2026D92, 2026D93, 2026D99")
+                  "geometry of operations: 2016, 2017, 2021, Run4D102, Run4D103, Run4D104, Run4D108, Run4D109, Run4D110, Run4D111, Run4D112, Run4D113, Run4D114, Run4D115, Run4D116, Run4D117, Run4D118, Run4D119, Run4D120, Run4D122, Run4D123")
 options.register('tol',
-                 0.1,
+                 0.01,
                  VarParsing.VarParsing.multiplicity.singleton,
                  VarParsing.VarParsing.varType.float,
                  "Tolerance for checking overlaps: 0.0, 0.01, 0.1, 1.0"
@@ -32,27 +35,7 @@ print(options)
 ####################################################################
 # Use the options
 
-if (options.geometry == "2026D88"):
-    from Configuration.Eras.Era_Phase2C17I13M9_cff import Phase2C17I13M9
-    process = cms.Process('G4PrintGeometry',Phase2C17I13M9)
-    process.load('Configuration.Geometry.GeometryExtended2026D88Reco_cff')
-    baseName = 'Ecal2026D88'
-elif (options.geometry == "2026D92"):
-    from Configuration.Eras.Era_Phase2C17I13M9_cff import Phase2C17I13M9
-    process = cms.Process('G4PrintGeometry',Phase2C17I13M9)
-    process.load('Configuration.Geometry.GeometryExtended2026D92Reco_cff')
-    baseName = 'Ecal2026D92'
-elif (options.geometry == "2026D93"):
-    from Configuration.Eras.Era_Phase2C17I13M9_cff import Phase2C17I13M9
-    process = cms.Process('G4PrintGeometry',Phase2C17I13M9)
-    process.load('Configuration.Geometry.GeometryExtended2026D93Reco_cff')
-    baseName = 'Ecal2026D93'
-elif (options.geometry == "2026D99"):
-    from Configuration.Eras.Era_Phase2C17I13M9_cff import Phase2C17I13M9
-    process = cms.Process('G4PrintGeometry',Phase2C17I13M9)
-    process.load('Configuration.Geometry.GeometryExtended2026D99Reco_cff')
-    baseName = 'Ecal2026D99'
-elif (options.geometry == "2016"):
+if (options.geometry == "2016"):
     from Configuration.Eras.Era_Run2_2016_cff import Run2_2016
     process = cms.Process('G4PrintGeometry',Run2_2016)
     process.load('Configuration.Geometry.GeometryExtended2016Reco_cff')
@@ -62,11 +45,23 @@ elif (options.geometry == "2017"):
     process = cms.Process('G4PrintGeometry',Run2_2017)
     process.load('Configuration.Geometry.GeometryExtended2017Reco_cff')
     baseName = 'Ecal2017'
-else:
+elif (options.geometry == "2021"):
     from Configuration.Eras.Era_Run3_DDD_cff import Run3_DDD
     process = cms.Process('G4PrintGeometry',Run3_DDD)
     process.load('Configuration.Geometry.GeometryExtended2021Reco_cff')
     baseName = 'Ecal2021'
+else:
+    geomName = options.geometry
+    geomFile = "Configuration.Geometry.GeometryExtended" + geomName + "Reco_cff"
+    baseName = "Ecal" + geomName
+    import Configuration.Geometry.defaultPhase2ConditionsEra_cff as _settings
+    GLOBAL_TAG, ERA = _settings.get_era_and_conditions(geomName)
+    print("Geometry Name:   ", geomName)
+    print("Geom file Name:  ", geomFile)
+    print("Global Tag Name: ", GLOBAL_TAG)
+    print("Era Name:        ", ERA)
+    process = cms.Process('G4PrintGeometry',ERA)
+    process.load(geomFile)
 
 print("Base file Name: ", baseName)
 

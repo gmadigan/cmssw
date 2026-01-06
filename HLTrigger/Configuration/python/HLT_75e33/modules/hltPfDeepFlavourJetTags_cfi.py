@@ -17,7 +17,9 @@ hltPfDeepFlavourJetTags = cms.EDProducer("DeepFlavourONNXJetTagsProducer",
         'input_5'
     ),
     mightGet = cms.optional.untracked.vstring,
-    model_path = cms.FileInPath('RecoBTag/Combined/data/DeepFlavourV01_PhaseII/model.onnx'),
+    model_path = cms.FileInPath('RecoBTag/Combined/data/DeepFlavourV03_PhaseII/Deepjet_FixedSoftmaxLayer.onnx'),
     output_names = cms.vstring(),
-    src = cms.InputTag("hltPfDeepFlavourTagInfos")
+    src = cms.InputTag("hltPfDeepFlavourTagInfos"),
+    produceValueMap = cms.untracked.bool(True),
+    jets = cms.InputTag("hltAK4PFPuppiJets")
 )

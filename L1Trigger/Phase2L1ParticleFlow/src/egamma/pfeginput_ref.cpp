@@ -4,13 +4,22 @@ using namespace l1ct;
 
 #ifdef CMSSW_GIT_HASH
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
+#include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 
 l1ct::EGInputSelectorEmuConfig::EGInputSelectorEmuConfig(const edm::ParameterSet &pset)
     : idMask(pset.getParameter<uint32_t>("emIDMask")),
       nHADCALO_IN(pset.getParameter<uint32_t>("nHADCALO_IN")),
       nEMCALO_OUT(pset.getParameter<uint32_t>("nEMCALO_OUT")),
-      debug(pset.getUntrackedParameter<uint32_t>("debug", 0)) {}
+      debug(pset.getUntrackedParameter<uint32_t>("debug")) {}
 
+edm::ParameterSetDescription l1ct::EGInputSelectorEmuConfig::getParameterSetDescription() {
+  edm::ParameterSetDescription description;
+  description.add<unsigned int>("emIDMask", 30);
+  description.add<unsigned int>("nHADCALO_IN");
+  description.add<unsigned int>("nEMCALO_OUT");
+  description.addUntracked<uint32_t>("debug", 0);
+  return description;
+}
 #endif
 
 void EGInputSelectorEmulator::toFirmware(const PFInputRegion &in, HadCaloObj hadcalo[/*nCALO*/]) const {
@@ -24,6 +33,7 @@ void EGInputSelectorEmulator::toFirmware(const std::vector<EmCaloObjEmu> &emcalo
 void EGInputSelectorEmulator::select_eginput(const l1ct::HadCaloObjEmu &in,
                                              l1ct::EmCaloObjEmu &out,
                                              bool &valid_out) const {
+  out.clear();
   out.src = in.src;
   out.hwPt = in.hwEmPt;
   out.hwEta = in.hwEta;
@@ -35,7 +45,10 @@ void EGInputSelectorEmulator::select_eginput(const l1ct::HadCaloObjEmu &in,
   out.hwSrrTot = in.hwSrrTot;
   out.hwMeanZ = in.hwMeanZ;
   out.hwHoe = in.hwHoe;
-  valid_out = (in.hwEmID & cfg.idMask) != 0;
+  out.hwPiProb = in.hwPiProb;
+  out.hwEmProb = in.hwEmProb;
+  // FIXME: we protect against hwEmPt == 0 but we should understand the origin of the problem
+  valid_out = (in.hwEmID & cfg.idMask) != 0 && out.hwPt != 0;
 }
 
 void EGInputSelectorEmulator::select_eginputs(const std::vector<HadCaloObjEmu> &hadcalo_in,

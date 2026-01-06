@@ -57,6 +57,8 @@ for tracks in selectedTracks :
     locals()[label].TrackPBin        = trackPtN[tracks]
     locals()[label].TrackPMin        = trackPtMin[tracks]
     locals()[label].TrackPMax        = trackPtMax[tracks]
+    locals()[label].VZ_PVMax         = pcaZtoPVMax[tracks]
+    locals()[label].VZ_PVMin         = pcaZtoPVMin[tracks]
     locals()[label].doDCAPlots       = doPlotsPCA[tracks]
     locals()[label].doDCAwrtPVPlots  = doPlotsPCA[tracks]
     locals()[label].doDCAwrt000Plots = doPlotsPCA[tracks]
@@ -98,6 +100,8 @@ for tracks in selectedTracks :
     locals()[label].TrackPBin        = trackPtN[tracks]
     locals()[label].TrackPMin        = trackPtMin[tracks]
     locals()[label].TrackPMax        = trackPtMax[tracks]
+    locals()[label].VZ_PVMax         = pcaZtoPVMax[tracks]
+    locals()[label].VZ_PVMin         = pcaZtoPVMin[tracks]
     locals()[label].doDCAPlots       = doPlotsPCA[tracks]
     locals()[label].doDCAwrtPVPlots  = doPlotsPCA[tracks]
     locals()[label].doDCAwrt000Plots = doPlotsPCA[tracks]
@@ -138,6 +142,8 @@ for tracks in selectedTracks :
     locals()[label].TrackPBin        = trackPtN[tracks]
     locals()[label].TrackPMin        = trackPtMin[tracks]
     locals()[label].TrackPMax        = trackPtMax[tracks]
+    locals()[label].VZ_PVMax         = pcaZtoPVMax[tracks]
+    locals()[label].VZ_PVMin         = pcaZtoPVMin[tracks]
     locals()[label].doDCAPlots       = doPlotsPCA[tracks]
     locals()[label].doDCAwrtPVPlots  = doPlotsPCA[tracks]
     locals()[label].doDCAwrt000Plots = doPlotsPCA[tracks]
@@ -178,6 +184,8 @@ for tracks in selectedTracks :
     locals()[label].TrackPBin        = trackPtN[tracks]
     locals()[label].TrackPMin        = trackPtMin[tracks]
     locals()[label].TrackPMax        = trackPtMax[tracks]
+    locals()[label].VZ_PVMax         = pcaZtoPVMax[tracks]
+    locals()[label].VZ_PVMin         = pcaZtoPVMin[tracks]
     locals()[label].doDCAPlots       = doPlotsPCA[tracks]
     locals()[label].doDCAwrtPVPlots  = doPlotsPCA[tracks]
     locals()[label].doDCAwrt000Plots = doPlotsPCA[tracks]
@@ -219,6 +227,8 @@ for tracks in selectedTracks :
     locals()[label].TrackPBin        = trackPtN[tracks]
     locals()[label].TrackPMin        = trackPtMin[tracks]
     locals()[label].TrackPMax        = trackPtMax[tracks]
+    locals()[label].VZ_PVMax         = pcaZtoPVMax[tracks]
+    locals()[label].VZ_PVMin         = pcaZtoPVMin[tracks]
     locals()[label].doDCAPlots       = doPlotsPCA[tracks]
     locals()[label].doDCAwrtPVPlots  = doPlotsPCA[tracks]
     locals()[label].doDCAwrt000Plots = doPlotsPCA[tracks]
@@ -385,7 +395,15 @@ _seedingDeepCore_TrackSeedMonSequence += (locals()["TrackSeedMonjetCoreRegionalS
 from Configuration.ProcessModifiers.seedingDeepCore_cff import seedingDeepCore
 seedingDeepCore.toReplaceWith(TrackSeedMonSequence,_seedingDeepCore_TrackSeedMonSequence)
 
+from Configuration.ProcessModifiers.trackingLST_cff import trackingLST
+trackingLST.toModify(locals()["TrackSeedMonhighPtTripletStep"],
+    SeedProducer = "lstInputProducer"
+)
+
 TrackingDQMSourceTier0 += TrackSeedMonSequence
+
+from DQM.TrackingMonitorSource.shortTrackResolution_cff import *
+from DQM.TrackingMonitorSource.trackToTrackCPU_cff import *
 
 # MessageLog
 for module in selectedModules :
@@ -394,6 +412,8 @@ for module in selectedModules :
 TrackingDQMSourceTier0 += voMonitoringSequence
 TrackingDQMSourceTier0 += voWcutMonitoringSequence
 TrackingDQMSourceTier0 += primaryVertexResolution
+TrackingDQMSourceTier0 += shortTrackResolution3to8
+TrackingDQMSourceTier0 += trackToTrackCPUSequence
 TrackingDQMSourceTier0 += dqmInfoTracking
 
 
@@ -416,6 +436,7 @@ for module in selectedModules :
 TrackingDQMSourceTier0Common += voMonitoringCommonSequence
 TrackingDQMSourceTier0Common += voWcutMonitoringCommonSequence
 TrackingDQMSourceTier0Common += primaryVertexResolution
+TrackingDQMSourceTier0Common += shortTrackResolution3to8
 TrackingDQMSourceTier0Common += dqmInfoTracking
 
 TrackingDQMSourceTier0MinBias = cms.Sequence(cms.ignore(trackingDQMgoodOfflinePrimaryVertices))
@@ -450,4 +471,3 @@ TrackingDQMSourceTier0MinBias += voWcutMonitoringZBHIPOOTSequence
 TrackingDQMSourceTier0MinBias += primaryVertexResolution
 
 TrackingDQMSourceTier0MinBias += dqmInfoTracking
-

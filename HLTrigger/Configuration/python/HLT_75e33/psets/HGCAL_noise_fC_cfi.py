@@ -1,4 +1,12 @@
 import FWCore.ParameterSet.Config as cms
+from Configuration.Eras.Modifier_phase2_hgcalV19_cff import phase2_hgcalV19
 
-from SimCalorimetry.HGCalSimProducers.hgcalDigitizer_cfi import HGCAL_noise_fC as _HGCAL_noise_fC
-HGCAL_noise_fC = _HGCAL_noise_fC.clone()
+HGCAL_noise_fC = cms.PSet(
+    doseMap = cms.string(''),
+    scaleByDose = cms.bool(False),
+    scaleByDoseAlgo = cms.uint32(0),
+    scaleByDoseFactor = cms.double(1),
+    values = cms.vdouble(0.32041011999999996, 0.384492144, 0.32041011999999996)
+)
+
+phase2_hgcalV19.toModify(HGCAL_noise_fC , values = [0.32041011999999996, 0.384492144, 0.32041011999999996, 0.384492144])

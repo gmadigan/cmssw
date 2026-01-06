@@ -4,6 +4,8 @@
 #include "FWCore/Framework/interface/Event.h"
 #include "FWCore/MessageLogger/interface/MessageLogger.h"
 #include "RecoParticleFlow/PFClusterProducer/interface/InitialClusteringStepBase.h"
+#include "CondFormats/DataRecord/interface/HcalPFCutsRcd.h"
+#include "CondTools/Hcal/interface/HcalPFCutsHandler.h"
 
 class PFClusterFromHGCalTrackster : public InitialClusteringStepBase {
 public:
@@ -28,7 +30,8 @@ public:
   void buildClusters(const edm::Handle<reco::PFRecHitCollection>&,
                      const std::vector<bool>&,
                      const std::vector<bool>&,
-                     reco::PFClusterCollection&) override;
+                     reco::PFClusterCollection&,
+                     const HcalPFCuts*) override;
 
 private:
   bool filterByTracksterPID_;
@@ -54,7 +57,8 @@ void PFClusterFromHGCalTrackster::updateEvent(const edm::Event& ev) {
 void PFClusterFromHGCalTrackster::buildClusters(const edm::Handle<reco::PFRecHitCollection>& input,
                                                 const std::vector<bool>& rechitMask,
                                                 const std::vector<bool>& seedable,
-                                                reco::PFClusterCollection& output) {
+                                                reco::PFClusterCollection& output,
+                                                const HcalPFCuts*) {
   auto const& hits = *input;
 
   const auto& tracksters = *trackstersH_;
@@ -98,6 +102,9 @@ void PFClusterFromHGCalTrackster::buildClusters(const edm::Handle<reco::PFRecHit
     std::for_each(std::begin(tst.vertices()), std::end(tst.vertices()), [&](unsigned int lcId) {
       const auto fraction = 1.f / tst.vertex_multiplicity(iLC++);
       for (const auto& cell : clusters[lcId].hitsAndFractions()) {
+        if (cell.first.det() == DetId::Ecal || cell.first.det() == DetId::Hcal) {
+          continue;
+        }
         hitsAndFractions.emplace_back(cell.first, cell.second * fraction);
       }
     });
@@ -127,7 +134,7 @@ void PFClusterFromHGCalTrackster::buildClusters(const edm::Handle<reco::PFRecHit
       back.setEnergy(energy);
       back.setCorrectedEnergy(energy);
     } else {
-      back.setSeed(0);
+      back.setSeed(-1);
       back.setEnergy(0.f);
     }
   }  // end of loop over hgcalTracksters (3D)

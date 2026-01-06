@@ -41,6 +41,7 @@ namespace edm {
     bool dropDescendants() const { return dropDescendants_; }
     bool bypassVersionCheck() const { return bypassVersionCheck_; }
     bool labelRawDataLikeMC() const { return labelRawDataLikeMC_; }
+    bool delayReadingEventProducts() const { return delayReadingEventProducts_; }
     unsigned int nStreams() const { return nStreams_; }
     int treeMaxVirtualSize() const { return treeMaxVirtualSize_; }
     ProductSelectorRules const& productSelectorRules() const { return productSelectorRules_; }
@@ -49,7 +50,7 @@ namespace edm {
     static void fillDescriptions(ConfigurationDescriptions& descriptions);
 
   protected:
-    ItemType getNextItemType() override;
+    ItemTypeInfo getNextItemType() override;
     void readLuminosityBlock_(LuminosityBlockPrincipal& lumiPrincipal) override;
     std::shared_ptr<LuminosityBlockAuxiliary> readLuminosityBlockAuxiliary_() override;
     void readEvent_(EventPrincipal& eventPrincipal) override;

@@ -1,3 +1,4 @@
+<use name="FWCore/AbstractServices"/>
 <use name="FWCore/Framework"/>
 <use name="FWCore/ParameterSet"/>
 <use name="FWCore/MessageLogger"/>
@@ -8,6 +9,7 @@
 <use name="DataFormats/ForwardDetId"/>
 <use name="DataFormats/Math"/>
 <use name="SimDataFormats/SimHitMaker"/>
+<use name="SimDataFormats/TrackingHit"/>
 <use name="SimDataFormats/CaloHit"/>
 <use name="Geometry/MTDCommonData"/>
 <use name="boost"/>

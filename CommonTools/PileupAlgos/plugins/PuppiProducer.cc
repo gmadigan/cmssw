@@ -25,7 +25,6 @@
 class PuppiProducer : public edm::stream::EDProducer<> {
 public:
   explicit PuppiProducer(const edm::ParameterSet&);
-  ~PuppiProducer() override;
 
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions);
   typedef math::XYZTLorentzVector LorentzVector;
@@ -39,9 +38,7 @@ public:
   typedef edm::Association<reco::VertexCollection> CandToVertex;
 
 private:
-  virtual void beginJob();
   void produce(edm::Event&, const edm::EventSetup&) override;
-  virtual void endJob();
 
   edm::EDGetTokenT<CandidateView> tokenPFCandidates_;
   edm::EDGetTokenT<VertexCollection> tokenVertices_;
@@ -69,6 +66,7 @@ private:
   bool fPuppiDiagnostics;
   bool fPuppiNoLep;
   bool fUseFromPVLooseTight;
+  bool fUseFromPV2Recovery;
   bool fUseDZ;
   bool fUseDZforPileup;
   double fDZCut;
@@ -77,6 +75,7 @@ private:
   double fEtaMaxCharged;
   double fPtMaxPhotons;
   double fEtaMaxPhotons;
+  double fPtMinForFromPV2Recovery;
   uint fNumOfPUVtxsForCharged;
   double fDZCutForChargedFromPUVtxs;
   bool fUseExistingWeights;
@@ -85,15 +84,15 @@ private:
   int fVtxNdofCut;
   double fVtxZCut;
   bool fUsePUProxyValue;
-  std::unique_ptr<PuppiContainer> fPuppiContainer;
-  std::vector<RecoObj> fRecoObjCollection;
+  PuppiContainer fPuppiContainer;
 };
 
 // ------------------------------------------------------------------------------------------
-PuppiProducer::PuppiProducer(const edm::ParameterSet& iConfig) {
+PuppiProducer::PuppiProducer(const edm::ParameterSet& iConfig) : fPuppiContainer(iConfig) {
   fPuppiDiagnostics = iConfig.getParameter<bool>("puppiDiagnostics");
   fPuppiNoLep = iConfig.getParameter<bool>("puppiNoLep");
   fUseFromPVLooseTight = iConfig.getParameter<bool>("UseFromPVLooseTight");
+  fUseFromPV2Recovery = iConfig.getParameter<bool>("UseFromPV2Recovery");
   fUseDZ = iConfig.getParameter<bool>("UseDeltaZCut");
   fUseDZforPileup = iConfig.getParameter<bool>("UseDeltaZCutForPileup");
   fDZCut = iConfig.getParameter<double>("DeltaZCut");
@@ -102,6 +101,7 @@ PuppiProducer::PuppiProducer(const edm::ParameterSet& iConfig) {
   fEtaMaxCharged = iConfig.getParameter<double>("EtaMaxCharged");
   fPtMaxPhotons = iConfig.getParameter<double>("PtMaxPhotons");
   fEtaMaxPhotons = iConfig.getParameter<double>("EtaMaxPhotons");
+  fPtMinForFromPV2Recovery = iConfig.getParameter<double>("PtMinForFromPV2Recovery");
   fNumOfPUVtxsForCharged = iConfig.getParameter<uint>("NumOfPUVtxsForCharged");
   fDZCutForChargedFromPUVtxs = iConfig.getParameter<double>("DeltaZCutForChargedFromPUVtxs");
   fUseExistingWeights = iConfig.getParameter<bool>("useExistingWeights");
@@ -109,7 +109,6 @@ PuppiProducer::PuppiProducer(const edm::ParameterSet& iConfig) {
   fClonePackedCands = iConfig.getParameter<bool>("clonePackedCands");
   fVtxNdofCut = iConfig.getParameter<int>("vtxNdofCut");
   fVtxZCut = iConfig.getParameter<double>("vtxZCut");
-  fPuppiContainer = std::make_unique<PuppiContainer>(iConfig);
 
   tokenPFCandidates_ = consumes<CandidateView>(iConfig.getParameter<edm::InputTag>("candName"));
   tokenVertices_ = consumes<VertexCollection>(iConfig.getParameter<edm::InputTag>("vertexName"));
@@ -146,8 +145,6 @@ PuppiProducer::PuppiProducer(const edm::ParameterSet& iConfig) {
   }
 }
 // ------------------------------------------------------------------------------------------
-PuppiProducer::~PuppiProducer() {}
-// ------------------------------------------------------------------------------------------
 void PuppiProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
   // Get PFCandidate Collection
   edm::Handle<CandidateView> hPFProduct;
@@ -176,11 +173,13 @@ void PuppiProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
     }
   }
 
+  std::vector<RecoObj> recoObjCollection;
+
+  PuppiContainer::Weights weightsInfo;
   std::vector<double> lWeights;
   if (!fUseExistingWeights) {
     //Fill the reco objects
-    fRecoObjCollection.clear();
-    fRecoObjCollection.reserve(pfCol->size());
+    recoObjCollection.reserve(pfCol->size());
     int iCand = 0;
     for (auto const& aPF : *pfCol) {
       RecoObj pReco;
@@ -285,6 +284,8 @@ void PuppiProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
               pReco.id = 1;
             else if ((fUseDZ) && (std::abs(pReco.eta) >= fEtaMinUseDZ) && (std::abs(pDZ) < fDZCut))
               pReco.id = 1;
+            else if (fUseFromPV2Recovery && tmpFromPV == 2 && (pReco.pt > fPtMinForFromPV2Recovery))
+              pReco.id = 1;
             else if ((fUseDZforPileup) && (std::abs(pReco.eta) >= fEtaMinUseDZ) && (std::abs(pDZ) >= fDZCut))
               pReco.id = 2;
             else if (fUseFromPVLooseTight && tmpFromPV == 1)
@@ -328,6 +329,9 @@ void PuppiProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
               pReco.id = 1;
             else if ((fUseDZ) && (std::abs(pReco.eta) >= fEtaMinUseDZ) && (std::abs(pDZ) < fDZCut))
               pReco.id = 1;
+            else if (fUseFromPV2Recovery && lPack->fromPV() == (pat::PackedCandidate::PVTight) &&
+                     (pReco.pt > fPtMinForFromPV2Recovery))
+              pReco.id = 1;
             else if ((fUseDZforPileup) && (std::abs(pReco.eta) >= fEtaMinUseDZ) && (std::abs(pDZ) >= fDZCut))
               pReco.id = 2;
             else if (fUseFromPVLooseTight && lPack->fromPV() == (pat::PackedCandidate::PVLoose))
@@ -338,15 +342,13 @@ void PuppiProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
         }
       }
 
-      fRecoObjCollection.push_back(pReco);
+      recoObjCollection.push_back(pReco);
       iCand++;
     }
 
-    fPuppiContainer->initialize(fRecoObjCollection);
-    fPuppiContainer->setPUProxy(puProxyValue);
-
     //Compute the weights and get the particles
-    lWeights = fPuppiContainer->puppiWeights();
+    weightsInfo = fPuppiContainer.calculatePuppiWeights(recoObjCollection, puProxyValue);
+    lWeights = std::move(weightsInfo.weights);
   } else {
     //Use the existing weights
     lWeights.reserve(pfCol->size());
@@ -448,8 +450,8 @@ void PuppiProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
   p4PupFiller.insert(hPFProduct, puppiP4s.begin(), puppiP4s.end());
   p4PupFiller.fill();
 
-  iEvent.emplace(ptokenPupOut_, lPupOut);
-  iEvent.emplace(ptokenP4PupOut_, p4PupOut);
+  iEvent.emplace(ptokenPupOut_, std::move(lPupOut));
+  iEvent.emplace(ptokenP4PupOut_, std::move(p4PupOut));
   if (fUseExistingWeights || fClonePackedCands) {
     edm::OrphanHandle<pat::PackedCandidateCollection> oh =
         iEvent.emplace(ptokenPackedPuppiCandidates_, fPackedPuppiCandidates);
@@ -468,36 +470,28 @@ void PuppiProducer::produce(edm::Event& iEvent, const edm::EventSetup& iSetup) {
   edm::ValueMap<reco::CandidatePtr>::Filler filler(pfMap_p);
   filler.insert(hPFProduct, values.begin(), values.end());
   filler.fill();
-  iEvent.emplace(ptokenValues_, pfMap_p);
+  iEvent.emplace(ptokenValues_, std::move(pfMap_p));
 
   //////////////////////////////////////////////
   if (fPuppiDiagnostics && !fUseExistingWeights) {
     // all the different alphas per particle
     // THE alpha per particle
-    std::vector<double> theAlphas(fPuppiContainer->puppiAlphas());
-    std::vector<double> theAlphasMed(fPuppiContainer->puppiAlphasMed());
-    std::vector<double> theAlphasRms(fPuppiContainer->puppiAlphasRMS());
-    std::vector<double> alphas(fPuppiContainer->puppiRawAlphas());
-    double nalgos(fPuppiContainer->puppiNAlgos());
+    double nalgos(fPuppiContainer.puppiNAlgos());
 
-    iEvent.emplace(ptokenRawAlphas_, alphas);
+    iEvent.emplace(ptokenRawAlphas_, std::move(weightsInfo.puppiRawAlphas));
     iEvent.emplace(ptokenNalgos_, nalgos);
-    iEvent.emplace(ptokenAlphas_, theAlphas);
-    iEvent.emplace(ptokenAlphasMed_, theAlphasMed);
-    iEvent.emplace(ptokenAlphasRms_, theAlphasRms);
+    iEvent.emplace(ptokenAlphas_, std::move(weightsInfo.puppiAlphas));
+    iEvent.emplace(ptokenAlphasMed_, std::move(weightsInfo.puppiAlphasMed));
+    iEvent.emplace(ptokenAlphasRms_, std::move(weightsInfo.puppiAlphasRMS));
   }
 }
 
-// ------------------------------------------------------------------------------------------
-void PuppiProducer::beginJob() {}
-// ------------------------------------------------------------------------------------------
-void PuppiProducer::endJob() {}
-// ------------------------------------------------------------------------------------------
 void PuppiProducer::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
   edm::ParameterSetDescription desc;
   desc.add<bool>("puppiDiagnostics", false);
   desc.add<bool>("puppiNoLep", false);
   desc.add<bool>("UseFromPVLooseTight", false);
+  desc.add<bool>("UseFromPV2Recovery", false);
   desc.add<bool>("UseDeltaZCut", true);
   desc.add<bool>("UseDeltaZCutForPileup", true);
   desc.add<double>("DeltaZCut", 0.3);
@@ -508,6 +502,7 @@ void PuppiProducer::fillDescriptions(edm::ConfigurationDescriptions& description
   desc.add<double>("EtaMaxPhotons", 2.5);
   desc.add<double>("PtMaxNeutrals", 200.);
   desc.add<double>("PtMaxNeutralsStartSlope", 0.);
+  desc.add<double>("PtMinForFromPV2Recovery", 0.);
   desc.add<uint>("NumOfPUVtxsForCharged", 0);
   desc.add<double>("DeltaZCutForChargedFromPUVtxs", 0.2);
   desc.add<bool>("useExistingWeights", false);

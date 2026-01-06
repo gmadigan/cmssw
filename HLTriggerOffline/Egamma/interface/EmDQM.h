@@ -44,8 +44,8 @@ class EmDQM;
 template <class T>
 class HistoFiller {
 public:
-  HistoFiller(EmDQM *d) : dqm(d){};
-  ~HistoFiller(){};
+  HistoFiller(EmDQM *d) : dqm(d) {}
+  ~HistoFiller() {}
 
   void fillHistos(edm::Handle<trigger::TriggerEventWithRefs> &,
                   const edm::Event &,
@@ -92,8 +92,6 @@ private:
 
   // run in automatic configuration generation mode
   bool autoConfMode_;
-  // parameter set from config file
-  const edm::ParameterSet &pset;
   // global parameters
   edm::InputTag triggerObject_;
   unsigned int verbosity_;

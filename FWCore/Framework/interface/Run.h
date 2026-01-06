@@ -101,9 +101,6 @@ namespace edm {
     template <typename PROD>
     PROD const& get(EDGetTokenT<PROD> token) const noexcept(false);
 
-    template <typename PROD>
-    void getManyByType(std::vector<Handle<PROD>>& results) const;
-
     ///Put a new product.
     template <typename PROD>
     void put(std::unique_ptr<PROD> product) {
@@ -196,8 +193,7 @@ namespace edm {
   void Run::putImpl(EDPutToken::value_type index, std::unique_ptr<PROD> product) {
     // The following will call post_insert if T has such a function,
     // and do nothing if T has no such function.
-    std::conditional_t<detail::has_postinsert<PROD>::value, DoPostInsert<PROD>, DoNotPostInsert<PROD>> maybe_inserter;
-    maybe_inserter(product.get());
+    detail::do_post_insert_if_available(*product.get());
 
     assert(index < putProducts().size());
 
@@ -273,8 +269,7 @@ namespace edm {
 
     // The following will call post_insert if T has such a function,
     // and do nothing if T has no such function.
-    std::conditional_t<detail::has_postinsert<PROD>::value, DoPostInsert<PROD>, DoNotPostInsert<PROD>> maybe_inserter;
-    maybe_inserter(&(wp->bareProduct()));
+    detail::do_post_insert_if_available(wp->bareProduct());
 
     putProducts()[index] = std::move(wp);
   }
@@ -358,11 +353,6 @@ namespace edm {
     }
     BasicHandle bh = provRecorder_.getByToken_(TypeID(typeid(PROD)), PRODUCT_TYPE, token, moduleCallingContext_);
     return *convert_handle<PROD>(std::move(bh));
-  }
-
-  template <typename PROD>
-  void Run::getManyByType(std::vector<Handle<PROD>>& results) const {
-    principal_get_adapter_detail::throwGetManyByType();
   }
 
   // Free functions to retrieve a collection from the Run.

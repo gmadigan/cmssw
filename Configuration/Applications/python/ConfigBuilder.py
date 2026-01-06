@@ -1,6 +1,5 @@
 #! /usr/bin/env python3
 
-from __future__ import print_function
 __version__ = "$Revision: 1.19 $"
 __source__ = "$Source: /local/reps/CMSSW/CMSSW/Configuration/Applications/python/ConfigBuilder.py,v $"
 
@@ -16,6 +15,7 @@ import re
 import collections
 from subprocess import Popen,PIPE
 import FWCore.ParameterSet.DictTypes as DictTypes
+from FWCore.ParameterSet.OrderedSet import OrderedSet
 class Options:
     pass
 
@@ -54,6 +54,7 @@ defaultOptions.dirin = ''
 defaultOptions.dirout = ''
 defaultOptions.filetype = 'EDM'
 defaultOptions.fileout = 'output.root'
+defaultOptions.rntuple_out = False
 defaultOptions.filtername = ''
 defaultOptions.lazy_download = False
 defaultOptions.custom_conditions = ''
@@ -61,9 +62,9 @@ defaultOptions.hltProcess = ''
 defaultOptions.eventcontent = None
 defaultOptions.datatier = None
 defaultOptions.inlineEventContent = True
-defaultOptions.inlineObjets =''
+defaultOptions.inlineObjects =''
 defaultOptions.hideGen=False
-from Configuration.StandardSequences.VtxSmeared import VtxSmearedDefaultKey,VtxSmearedHIDefaultKey
+from Configuration.StandardSequences.VtxSmeared import VtxSmearedDefaultKey
 defaultOptions.beamspot=None
 defaultOptions.outputDefinition =''
 defaultOptions.inputCommands = None
@@ -71,8 +72,10 @@ defaultOptions.outputCommands = None
 defaultOptions.inputEventContent = ''
 defaultOptions.dropDescendant = False
 defaultOptions.relval = None
+defaultOptions.prefix = None
 defaultOptions.profile = None
 defaultOptions.heap_profile = None
+defaultOptions.maxmem_profile = None
 defaultOptions.isRepacked = False
 defaultOptions.restoreRNDSeeds = False
 defaultOptions.donotDropOnInput = ''
@@ -86,10 +89,10 @@ defaultOptions.runsAndWeightsForMCIntegerWeights = None
 defaultOptions.runsScenarioForMCIntegerWeights = None
 defaultOptions.runUnscheduled = False
 defaultOptions.timeoutOutput = False
-defaultOptions.nThreads = '1'
-defaultOptions.nStreams = '0'
-defaultOptions.nConcurrentLumis = '0'
-defaultOptions.nConcurrentIOVs = '0'
+defaultOptions.nThreads = 1
+defaultOptions.nStreams = 0
+defaultOptions.nConcurrentLumis = 0
+defaultOptions.nConcurrentIOVs = 0
 defaultOptions.accelerators = None
 
 # some helper routines
@@ -137,7 +140,7 @@ def filesFromList(fileName,s=None):
         print("found parent files:",sec)
     return (prim,sec)
 
-def filesFromDASQuery(query,option="",s=None):
+def filesFromDASQuery(query,option="",s=None,max_files=None):
     import os,time
     import FWCore.ParameterSet.Config as cms
     prim=[]
@@ -170,6 +173,10 @@ def filesFromDASQuery(query,option="",s=None):
     # remove any duplicates
     prim = sorted(list(set(prim)))
     sec = sorted(list(set(sec)))
+    if max_files:
+        max_files=int(max_files)
+        prim = prim[:max_files]
+        sec = sec[:max_files]
     if s:
         if not hasattr(s,"fileNames"):
             s.fileNames=cms.untracked.vstring(prim)
@@ -206,6 +213,11 @@ class ConfigBuilder(object):
 
         self._options = options
 
+        self._customise_coms = []
+        if self._options.customise_commands:
+            self._customise_coms = self._options.customise_commands.split('\\n')
+            self._options.customise_commands = ""
+            
         if self._options.isData and options.isMC:
             raise Exception("ERROR: You may specify only --data or --mc, not both")
         #if not self._options.conditions:
@@ -324,37 +336,13 @@ class ConfigBuilder(object):
         Function to add the jemalloc heap  profile service so that you can dump in the middle
         of the run.
         """
-        profileOpts = self._options.profile.split(':')
+        profileOpts = []
         profilerStart = 1
         profilerInterval = 100
-        profilerFormat = None
+        profilerFormat = "jeprof_%s.heap"
         profilerJobFormat = None
 
-        if len(profileOpts):
-            #type, given as first argument is unused here
-            profileOpts.pop(0)
-        if len(profileOpts):
-            startEvent = profileOpts.pop(0)
-            if not startEvent.isdigit():
-                raise Exception("%s is not a number" % startEvent)
-            profilerStart = int(startEvent)
-        if len(profileOpts):
-            eventInterval = profileOpts.pop(0)
-            if not eventInterval.isdigit():
-                raise Exception("%s is not a number" % eventInterval)
-            profilerInterval = int(eventInterval)
-        if len(profileOpts):
-            profilerFormat = profileOpts.pop(0)
 
-
-        if not profilerFormat:
-            profilerFormat = "%s___%s___%%I.heap" % (
-                self._options.evt_type.replace("_cfi", ""),
-                hashlib.md5(
-                    (str(self._options.step) + str(self._options.pileup) + str(self._options.conditions) +
-                    str(self._options.datatier) + str(self._options.profileTypeLabel)).encode('utf-8')
-                ).hexdigest()
-            )
         if not profilerJobFormat and profilerFormat.endswith(".heap"):
             profilerJobFormat = profilerFormat.replace(".heap", "_EndOfJob.heap")
         elif not profilerJobFormat:
@@ -424,9 +412,9 @@ class ConfigBuilder(object):
 
     def addMaxEvents(self):
         """Here we decide how many evts will be processed"""
-        self.process.maxEvents.input = int(self._options.number)
+        self.process.maxEvents.input = self._options.number
         if self._options.number_out:
-            self.process.maxEvents.output = int(self._options.number_out)
+            self.process.maxEvents.output = self._options.number_out
         self.addedObjects.append(("","maxEvents"))
 
     def addSource(self):
@@ -434,12 +422,19 @@ class ConfigBuilder(object):
         self.addedObjects.append(("Input source","source"))
 
         def filesFromOption(self):
+            def _datasetname_and_maxfiles(entry):
+                if ":" in entry:
+                    return entry.split(":")
+                else:
+                    return entry,None
+
             for entry in self._options.filein.split(','):
                 print("entry",entry)
                 if entry.startswith("filelist:"):
-                    filesFromList(entry[9:],self.process.source)
+                    filesFromList(entry.split(":",1)[1],self.process.source)
                 elif entry.startswith("dbs:") or entry.startswith("das:"):
-                    filesFromDASQuery('file dataset = %s'%(entry[4:]),self._options.dasoption,self.process.source)
+                    dataset_name,max_files = _datasetname_and_maxfiles(entry.split(":",1)[1])
+                    filesFromDASQuery('file dataset = %s'%(dataset_name),self._options.dasoption,self.process.source,max_files)
                 else:
                     self.process.source.fileNames.append(self._options.dirin+entry)
             if self._options.secondfilein:
@@ -448,9 +443,10 @@ class ConfigBuilder(object):
                 for entry in self._options.secondfilein.split(','):
                     print("entry",entry)
                     if entry.startswith("filelist:"):
-                        self.process.source.secondaryFileNames.extend((filesFromList(entry[9:]))[0])
+                        self.process.source.secondaryFileNames.extend((filesFromList(entry.split(":",1)[1]))[0])
                     elif entry.startswith("dbs:") or entry.startswith("das:"):
-                        self.process.source.secondaryFileNames.extend((filesFromDASQuery('file dataset = %s'%(entry[4:]),self._options.dasoption))[0])
+                        dataset_name,max_files = _datasetname_and_maxfiles(entry.split(":",1)[1])
+                        self.process.source.secondaryFileNames.extend((filesFromDASQuery('file dataset = %s'%(dataset_name),self._options.dasoption))[0])
                     else:
                         self.process.source.secondaryFileNames.append(self._options.dirin+entry)
 
@@ -459,6 +455,11 @@ class ConfigBuilder(object):
                 self.process.source=cms.Source("PoolSource",
                                                fileNames = cms.untracked.vstring(),
                                                secondaryFileNames= cms.untracked.vstring())
+                filesFromOption(self)
+            if self._options.filetype == "EDM_RNTUPLE":
+                self.process.source=cms.Source("RNTupleSource",
+                                               fileNames = cms.untracked.vstring())#, 2ndary not supported yet
+                                               #secondaryFileNames= cms.untracked.vstring())
                 filesFromOption(self)
             elif self._options.filetype == "DAT":
                 self.process.source=cms.Source("NewEventStreamFileReader",fileNames = cms.untracked.vstring())
@@ -583,112 +584,99 @@ class ConfigBuilder(object):
 
     def addOutput(self):
         """ Add output module to the process """
-        result=""
         if self._options.outputDefinition:
-            if self._options.datatier:
-                print("--datatier & --eventcontent options ignored")
+            return self._addOutputUsingOutputDefinition()
+        else:
+            return self._addOutputUsingTier()
+    def _addOutputUsingOutputDefinition(self):
+        result=""
+        if self._options.datatier:
+            print("--datatier & --eventcontent options ignored")
 
-            #new output convention with a list of dict
-            outList = eval(self._options.outputDefinition)
-            for (id,outDefDict) in enumerate(outList):
-                outDefDictStr=outDefDict.__str__()
-                if not isinstance(outDefDict,dict):
-                    raise Exception("--output needs to be passed a list of dict"+self._options.outputDefinition+" is invalid")
-                #requires option: tier
-                theTier=anyOf(['t','tier','dataTier'],outDefDict)
-                #optional option: eventcontent, filtername, selectEvents, moduleLabel, filename
-                ## event content
-                theStreamType=anyOf(['e','ec','eventContent','streamType'],outDefDict,theTier)
-                theFilterName=anyOf(['f','ftN','filterName'],outDefDict,'')
-                theSelectEvent=anyOf(['s','sE','selectEvents'],outDefDict,'')
-                theModuleLabel=anyOf(['l','mL','moduleLabel'],outDefDict,'')
-                theExtraOutputCommands=anyOf(['o','oC','outputCommands'],outDefDict,'')
-                # module label has a particular role
-                if not theModuleLabel:
-                    tryNames=[theStreamType.replace(theTier.replace('-',''),'')+theTier.replace('-','')+'output',
-                              theStreamType.replace(theTier.replace('-',''),'')+theTier.replace('-','')+theFilterName+'output',
-                              theStreamType.replace(theTier.replace('-',''),'')+theTier.replace('-','')+theFilterName+theSelectEvent.split(',')[0].replace(':','for').replace(' ','')+'output'
-                              ]
-                    for name in tryNames:
-                        if not hasattr(self.process,name):
-                            theModuleLabel=name
-                            break
-                if not theModuleLabel:
-                    raise Exception("cannot find a module label for specification: "+outDefDictStr)
-                if id==0:
-                    defaultFileName=self._options.outfile_name
+        #new output convention with a list of dict
+        outList = eval(self._options.outputDefinition)
+        for (id,outDefDict) in enumerate(outList):
+            outDefDictStr=outDefDict.__str__()
+            if not isinstance(outDefDict,dict):
+                raise Exception("--output needs to be passed a list of dict"+self._options.outputDefinition+" is invalid")
+            #requires option: tier
+            theTier=anyOf(['t','tier','dataTier'],outDefDict)
+            #optional option: eventcontent, filtername, selectEvents, moduleLabel, filename
+            ## event content
+            theStreamType=anyOf(['e','ec','eventContent','streamType'],outDefDict,theTier)
+            theFilterName=anyOf(['f','ftN','filterName'],outDefDict,'')
+            theSelectEvent=anyOf(['s','sE','selectEvents'],outDefDict,'')
+            theModuleLabel=anyOf(['l','mL','moduleLabel'],outDefDict,'')
+            theExtraOutputCommands=anyOf(['o','oC','outputCommands'],outDefDict,'')
+            # module label has a particular role
+            if not theModuleLabel:
+                tryNames=[theStreamType.replace(theTier.replace('-',''),'')+theTier.replace('-','')+'output',
+                          theStreamType.replace(theTier.replace('-',''),'')+theTier.replace('-','')+theFilterName+'output',
+                          theStreamType.replace(theTier.replace('-',''),'')+theTier.replace('-','')+theFilterName+theSelectEvent.split(',')[0].replace(':','for').replace(' ','')+'output'
+                          ]
+                for name in tryNames:
+                    if not hasattr(self.process,name):
+                        theModuleLabel=name
+                        break
+            if not theModuleLabel:
+                raise Exception("cannot find a module label for specification: "+outDefDictStr)
+            if id==0:
+                defaultFileName=self._options.outfile_name
+            else:
+                defaultFileName=self._options.outfile_name.replace('.root','_in'+theTier+'.root')
+                defaultFileName=defaultFileName.replace('.rntpl','_in'+theTier+'.rntpl')
+
+            theFileName=self._options.dirout+anyOf(['fn','fileName'],outDefDict,defaultFileName)
+            if not theFileName.endswith('.root') and not theFileName.endswith('.rntpl'):
+                theFileName+='.root'
+
+            if len(outDefDict):
+                raise Exception("unused keys from --output options: "+','.join(outDefDict.keys()))
+            if theStreamType=='DQMIO': theStreamType='DQM'
+            if theStreamType=='ALL':
+                theEventContent = cms.PSet(outputCommands = cms.untracked.vstring('keep *'))
+            else:
+                theEventContent = getattr(self.process, theStreamType+"EventContent")
+
+
+            addAlCaSelects=False
+            if theStreamType=='ALCARECO' and not theFilterName:
+                theFilterName='StreamALCACombined'
+                addAlCaSelects=True
+
+            output=self._createOutputModuleInAddOutput(tier=theTier, streamType = theStreamType, eventContent = theEventContent, fileName = theFileName, filterName = theFilterName, ignoreNano = True)
+            if theSelectEvent:
+                output.SelectEvents =cms.untracked.PSet(SelectEvents = cms.vstring(theSelectEvent))
+            else:
+                self._updateOutputSelectEvents(output, theStreamType)
+
+            if addAlCaSelects:
+                if not hasattr(output,'SelectEvents'):
+                    output.SelectEvents=cms.untracked.PSet(SelectEvents=cms.vstring())
+                for alca in self.AlCaPaths:
+                    output.SelectEvents.SelectEvents.extend(getattr(self.process,'OutALCARECO'+alca).SelectEvents.SelectEvents)
+
+
+            if hasattr(self.process,theModuleLabel):
+                raise Exception("the current process already has a module "+theModuleLabel+" defined")
+            #print "creating output module ",theModuleLabel
+            outputModule = self._addOutputModuleAndPathToProcess(output, theModuleLabel)
+
+            self._inlineOutputEventContent(outputModule, theStreamType)
+            if theExtraOutputCommands:
+                if not isinstance(theExtraOutputCommands,list):
+                    raise Exception("extra ouput command in --option must be a list of strings")
+                if hasattr(self.process,theStreamType+"EventContent"):
+                    self.executeAndRemember('process.%s.outputCommands.extend(%s)'%(theModuleLabel,theExtraOutputCommands))
                 else:
-                    defaultFileName=self._options.outfile_name.replace('.root','_in'+theTier+'.root')
+                    outputModule.outputCommands.extend(theExtraOutputCommands)
 
-                theFileName=self._options.dirout+anyOf(['fn','fileName'],outDefDict,defaultFileName)
-                if not theFileName.endswith('.root'):
-                    theFileName+='.root'
+            result+="\nprocess."+theModuleLabel+" = "+outputModule.dumpPython()
 
-                if len(outDefDict):
-                    raise Exception("unused keys from --output options: "+','.join(outDefDict.keys()))
-                if theStreamType=='DQMIO': theStreamType='DQM'
-                if theStreamType=='ALL':
-                    theEventContent = cms.PSet(outputCommands = cms.untracked.vstring('keep *'))
-                else:
-                    theEventContent = getattr(self.process, theStreamType+"EventContent")
-
-
-                addAlCaSelects=False
-                if theStreamType=='ALCARECO' and not theFilterName:
-                    theFilterName='StreamALCACombined'
-                    addAlCaSelects=True
-
-                CppType='PoolOutputModule'
-                if self._options.timeoutOutput:
-                    CppType='TimeoutPoolOutputModule'
-                if theStreamType=='DQM' and theTier=='DQMIO': CppType='DQMRootOutputModule'
-                output = cms.OutputModule(CppType,
-                                          theEventContent.clone(),
-                                          fileName = cms.untracked.string(theFileName),
-                                          dataset = cms.untracked.PSet(
-                                             dataTier = cms.untracked.string(theTier),
-                                             filterName = cms.untracked.string(theFilterName))
-                                          )
-                if not theSelectEvent and hasattr(self.process,'generation_step') and theStreamType!='LHE':
-                    output.SelectEvents = cms.untracked.PSet(SelectEvents = cms.vstring('generation_step'))
-                if not theSelectEvent and hasattr(self.process,'filtering_step'):
-                    output.SelectEvents = cms.untracked.PSet(SelectEvents = cms.vstring('filtering_step'))
-                if theSelectEvent:
-                    output.SelectEvents =cms.untracked.PSet(SelectEvents = cms.vstring(theSelectEvent))
-
-                if addAlCaSelects:
-                    if not hasattr(output,'SelectEvents'):
-                        output.SelectEvents=cms.untracked.PSet(SelectEvents=cms.vstring())
-                    for alca in self.AlCaPaths:
-                        output.SelectEvents.SelectEvents.extend(getattr(self.process,'OutALCARECO'+alca).SelectEvents.SelectEvents)
-
-
-                if hasattr(self.process,theModuleLabel):
-                    raise Exception("the current process already has a module "+theModuleLabel+" defined")
-                #print "creating output module ",theModuleLabel
-                setattr(self.process,theModuleLabel,output)
-                outputModule=getattr(self.process,theModuleLabel)
-                setattr(self.process,theModuleLabel+'_step',cms.EndPath(outputModule))
-                path=getattr(self.process,theModuleLabel+'_step')
-                self.schedule.append(path)
-
-                if not self._options.inlineEventContent and hasattr(self.process,theStreamType+"EventContent"):
-                    def doNotInlineEventContent(instance,label = "cms.untracked.vstring(process."+theStreamType+"EventContent.outputCommands)"):
-                        return label
-                    outputModule.outputCommands.__dict__["dumpPython"] = doNotInlineEventContent
-                if theExtraOutputCommands:
-                    if not isinstance(theExtraOutputCommands,list):
-                        raise Exception("extra ouput command in --option must be a list of strings")
-                    if hasattr(self.process,theStreamType+"EventContent"):
-                        self.executeAndRemember('process.%s.outputCommands.extend(%s)'%(theModuleLabel,theExtraOutputCommands))
-                    else:
-                        outputModule.outputCommands.extend(theExtraOutputCommands)
-
-                result+="\nprocess."+theModuleLabel+" = "+outputModule.dumpPython()
-
-            ##ends the --output options model
-            return result
-
+        ##ends the --output options model
+        return result
+    def _addOutputUsingTier(self):
+        result=""
         streamTypes=self._options.eventcontent.split(',')
         tiers=self._options.datatier.split(',')
         if not self._options.outputDefinition and len(streamTypes)!=len(tiers):
@@ -702,66 +690,87 @@ class ConfigBuilder(object):
             if streamType=='': continue
             if streamType == 'ALCARECO' and not 'ALCAPRODUCER' in self._options.step: continue
             if streamType=='DQMIO': streamType='DQM'
+            streamQualifier=''
+            if streamType[-1].isdigit():
+                ## a special case where --eventcontent MINIAODSIM1 is set to have more than one output in a chain of configuration
+                streamQualifier = str(streamType[-1])
+                streamType = streamType[:-1]
             eventContent=streamType
             ## override streamType to eventContent in case NANOEDM
-            if streamType == "NANOEDMAOD" :
-                eventContent = "NANOAOD"
-            elif streamType == "NANOEDMAODSIM" :
-                eventContent = "NANOAODSIM"
+            if streamType.startswith("NANOEDMAOD"):
+                eventContent = eventContent.replace("NANOEDM","NANO")
             theEventContent = getattr(self.process, eventContent+"EventContent")
             if i==0:
                 theFileName=self._options.outfile_name
-                theFilterName=self._options.filtername
             else:
                 theFileName=self._options.outfile_name.replace('.root','_in'+streamType+'.root')
-                theFilterName=self._options.filtername
-            CppType='PoolOutputModule'
-            if self._options.timeoutOutput:
-                CppType='TimeoutPoolOutputModule'
-            if streamType=='DQM' and tier=='DQMIO': CppType='DQMRootOutputModule'
-            if "NANOAOD" in streamType : CppType='NanoAODOutputModule'
-            output = cms.OutputModule(CppType,
-                                      theEventContent,
-                                      fileName = cms.untracked.string(theFileName),
-                                      dataset = cms.untracked.PSet(dataTier = cms.untracked.string(tier),
-                                                                   filterName = cms.untracked.string(theFilterName)
-                                                                   )
-                                      )
-            if hasattr(self.process,"generation_step") and streamType!='LHE':
-                output.SelectEvents = cms.untracked.PSet(SelectEvents = cms.vstring('generation_step'))
-            if hasattr(self.process,"filtering_step"):
-                output.SelectEvents = cms.untracked.PSet(SelectEvents = cms.vstring('filtering_step'))
-
+                theFileName=theFileName.replace('.rntpl','_in'+streamType+'.rntpl')
+            theFilterName=self._options.filtername
             if streamType=='ALCARECO':
-                output.dataset.filterName = cms.untracked.string('StreamALCACombined')
+                theFilterName = 'StreamALCACombined'
+            output = self._createOutputModuleInAddOutput(tier=tier, streamType=streamType, eventContent=theEventContent, fileName = theFileName, filterName = theFilterName, ignoreNano = False)
+            self._updateOutputSelectEvents(output, streamType)
 
             if "MINIAOD" in streamType:
+                ## we should definitely get rid of this customization by now
                 from PhysicsTools.PatAlgos.slimming.miniAOD_tools import miniAOD_customizeOutput
                 miniAOD_customizeOutput(output)
 
-            outputModuleName=streamType+'output'
-            setattr(self.process,outputModuleName,output)
-            outputModule=getattr(self.process,outputModuleName)
-            setattr(self.process,outputModuleName+'_step',cms.EndPath(outputModule))
-            path=getattr(self.process,outputModuleName+'_step')
-            self.schedule.append(path)
+            outputModuleName=streamType+streamQualifier+'output'
+            outputModule = self._addOutputModuleAndPathToProcess(output, outputModuleName)
 
             if self._options.outputCommands and streamType!='DQM':
                 for evct in self._options.outputCommands.split(','):
                     if not evct: continue
                     self.executeAndRemember("process.%s.outputCommands.append('%s')"%(outputModuleName,evct.strip()))
 
-            if not self._options.inlineEventContent:
-                tmpstreamType=streamType
-                if "NANOEDM" in tmpstreamType :
-                    tmpstreamType=tmpstreamType.replace("NANOEDM","NANO")
-                def doNotInlineEventContent(instance,label = "process."+tmpstreamType+"EventContent.outputCommands"):
-                    return label
-                outputModule.outputCommands.__dict__["dumpPython"] = doNotInlineEventContent
-
+            self._inlineOutputEventContent(outputModule, streamType)
             result+="\nprocess."+outputModuleName+" = "+outputModule.dumpPython()
 
         return result
+    def _createOutputModuleInAddOutput(self, tier, streamType, eventContent, fileName, filterName, ignoreNano):
+        CppType='PoolOutputModule'
+        if self._options.timeoutOutput:
+            CppType='TimeoutPoolOutputModule'
+        elif streamType=='DQM' and tier=='DQMIO':
+            CppType='DQMRootOutputModule'
+        elif not ignoreNano and "NANOAOD" in streamType:
+            CppType='NanoAODRNTupleOutputModule' if self._options.rntuple_out else 'NanoAODOutputModule'
+        elif self._options.rntuple_out:
+            CppType='RNTupleOutputModule'
+        if 'RNTuple' in CppType:
+            fileName = fileName.replace('.root', '.rntpl')
+        else:
+            fileName = fileName.replace('.rntpl', '.root')
+        output = cms.OutputModule(CppType,
+                                  eventContent.clone(),
+                                  fileName = cms.untracked.string(fileName),
+                                  dataset = cms.untracked.PSet(
+                                     dataTier = cms.untracked.string(tier),
+                                     filterName = cms.untracked.string(filterName))
+                                  )
+        return output
+    def _updateOutputSelectEvents(self, output, streamType):
+        if hasattr(self.process,"generation_step") and streamType!='LHE':
+            output.SelectEvents = cms.untracked.PSet(SelectEvents = cms.vstring('generation_step'))
+        if hasattr(self.process,"filtering_step"):
+            output.SelectEvents = cms.untracked.PSet(SelectEvents = cms.vstring('filtering_step'))
+    def _inlineOutputEventContent(self, outputModule, streamType):
+        if not self._options.inlineEventContent:
+            tmpstreamType=streamType
+            if "NANOEDM" in tmpstreamType :
+                tmpstreamType=tmpstreamType.replace("NANOEDM","NANO")
+            if hasattr(self.process,tmpstreamType+"EventContent"):
+                def doNotInlineEventContent(instance,label = "process."+tmpstreamType+"EventContent.outputCommands"):
+                    return label
+                outputModule.outputCommands.__dict__["dumpPython"] = doNotInlineEventContent
+    def _addOutputModuleAndPathToProcess(self, output, name):
+        setattr(self.process,name,output)
+        outputModule=getattr(self.process,name)
+        setattr(self.process,name+'_step',cms.EndPath(outputModule))
+        path=getattr(self.process,name+'_step')
+        self.schedule.append(path)
+        return outputModule   
 
     def addStandardSequences(self):
         """
@@ -770,6 +779,12 @@ class ConfigBuilder(object):
         # load the pile up file
         if self._options.pileup:
             pileupSpec=self._options.pileup.split(',')[0]
+
+            #make sure there is a set of pileup files specified when needed
+            pileups_without_input=[defaultOptions.pileup,"Cosmics","default","HiMixNoPU",None]
+            if self._options.pileup not in pileups_without_input and self._options.pileup_input==None:
+                message = "Pileup scenerio requires input files. Please add an appropriate --pileup_input option"
+                raise Exception(message)
 
             # Does the requested pile-up scenario exist?
             from Configuration.StandardSequences.Mixing import Mixing,defineMixing
@@ -793,7 +808,7 @@ class ConfigBuilder(object):
                 #the file is local
                 self.process.load(mixingDict['file'])
                 print("inlining mixing module configuration")
-                self._options.inlineObjets+=',mix'
+                self._options.inlineObjects+=',mix'
             else:
                 self.loadAndRemember(mixingDict['file'])
 
@@ -817,6 +832,8 @@ class ConfigBuilder(object):
         try:
             if len(self.stepMap):
                 self.loadAndRemember(self.GeometryCFF)
+                if (self.GeometryCFF == 'Configuration/StandardSequences/GeometryRecoDB_cff' and not self.geometryDBLabel):
+                    print("Warning: The default GeometryRecoDB_cff is being used; however, the DB geometry is not applied. You may need to verify your cmsDriver.")
                 if ('SIM' in self.stepMap or 'reSIM' in self.stepMap) and not self._options.fast:
                     self.loadAndRemember(self.SimGeometryCFF)
                     if self.geometryDBLabel:
@@ -980,12 +997,23 @@ class ConfigBuilder(object):
 
     def addCustomiseCmdLine(self):
         final_snippet='\n# Customisation from command line\n'
+        included_already = set()
+        if self._customise_coms:
+            for com in self._customise_coms:
+                com=com.lstrip()
+                if com in included_already: continue
+                self.executeAndRemember(com)
+                final_snippet +='\n'+com
+                included_already.add(com)
+                
         if self._options.customise_commands:
             import string
             for com in self._options.customise_commands.split('\\n'):
                 com=com.lstrip()
+                if com in included_already: continue
                 self.executeAndRemember(com)
                 final_snippet +='\n'+com
+                included_already.add(com)
 
         return final_snippet
 
@@ -1012,6 +1040,7 @@ class ConfigBuilder(object):
         self.DIGIDefaultCFF="Configuration/StandardSequences/Digi_cff"
         self.DIGI2RAWDefaultCFF="Configuration/StandardSequences/DigiToRaw_cff"
         self.L1EMDefaultCFF='Configuration/StandardSequences/SimL1Emulator_cff'
+        self.L1P2GTDefaultCFF = 'Configuration/StandardSequences/SimPhase2L1GlobalTriggerEmulator_cff'
         self.L1MENUDefaultCFF="Configuration/StandardSequences/L1TriggerDefaultMenu_cff"
         self.HLTDefaultCFF="Configuration/StandardSequences/HLTtable_cff"
         self.RAW2DIGIDefaultCFF="Configuration/StandardSequences/RawToDigi_Data_cff"
@@ -1022,7 +1051,6 @@ class ConfigBuilder(object):
         self.RECOSIMDefaultCFF="Configuration/StandardSequences/RecoSim_cff"
         self.PATDefaultCFF="Configuration/StandardSequences/PAT_cff"
         self.NANODefaultCFF="PhysicsTools/NanoAOD/nano_cff"
-        self.NANOGENDefaultCFF="PhysicsTools/NanoAOD/nanogen_cff"
         self.SKIMDefaultCFF="Configuration/StandardSequences/Skims_cff"
         self.POSTRECODefaultCFF="Configuration/StandardSequences/PostRecoGenerator_cff"
         self.VALIDATIONDefaultCFF="Configuration/StandardSequences/Validation_cff"
@@ -1050,6 +1078,7 @@ class ConfigBuilder(object):
         self.DIGI2RAWDefaultSeq='DigiToRaw'
         self.HLTDefaultSeq='GRun'
         self.L1DefaultSeq=None
+        self.L1P2GTDefaultSeq=None
         self.L1REPACKDefaultSeq='GT'
         self.HARVESTINGDefaultSeq=None
         self.ALCAHARVESTDefaultSeq=None
@@ -1071,13 +1100,18 @@ class ConfigBuilder(object):
         self.PATDefaultSeq='miniAOD'
         self.PATGENDefaultSeq='miniGEN'
         #TODO: Check based of file input
-        self.NANOGENDefaultSeq='nanogenSequence'
         self.NANODefaultSeq='nanoSequence'
+        self.NANODefaultCustom='nanoAOD_customizeCommon'
 
         self.EVTCONTDefaultCFF="Configuration/EventContent/EventContent_cff"
 
         if not self._options.beamspot:
-            self._options.beamspot=VtxSmearedDefaultKey
+            # GEN step always requires to have a VtxSmearing scenario (--beamspot) defined
+            # ...unless it's a special gen-only request (GEN:pgen_genonly)
+            if 'GEN' in self.stepMap and not 'pgen_genonly' in self.stepMap['GEN']:
+                raise Exception("Missing \'--beamspot\' option in the GEN step of the cmsDriver command!")
+            else:
+                self._options.beamspot=VtxSmearedDefaultKey
 
         # if its MC then change the raw2digi
         if self._options.isMC==True:
@@ -1110,14 +1144,12 @@ class ConfigBuilder(object):
             self.DQMDefaultSeq='DQMOfflineCosmics'
 
         if self._options.scenario=='HeavyIons':
-            if not self._options.beamspot:
-                self._options.beamspot=VtxSmearedHIDefaultKey
             self.HLTDefaultSeq = 'HIon'
             self.VALIDATIONDefaultCFF="Configuration/StandardSequences/ValidationHeavyIons_cff"
             self.VALIDATIONDefaultSeq=''
             self.EVTCONTDefaultCFF="Configuration/EventContent/EventContentHeavyIons_cff"
-            self.RECODefaultCFF="Configuration/StandardSequences/ReconstructionHeavyIons_cff"
-            self.RECODefaultSeq='reconstructionHeavyIons'
+            self.RECODefaultCFF="Configuration/StandardSequences/Reconstruction_cff"
+            self.RECODefaultSeq='reconstruction'
             self.ALCADefaultCFF = "Configuration/StandardSequences/AlCaRecoStreamsHeavyIons_cff"
             self.DQMOFFLINEDefaultCFF="DQMOffline/Configuration/DQMOfflineHeavyIons_cff"
             self.DQMDefaultSeq='DQMOfflineHeavyIons'
@@ -1151,7 +1183,10 @@ class ConfigBuilder(object):
                 if opt in GeometryConf:
                     return GeometryConf[opt]
                 else:
-                    return opt
+                    if (opt=='SimDB' or opt.startswith('DB:')):
+                        return opt
+                    else:
+                        raise Exception("Geometry "+opt+" does not exist!")
 
             geoms=self._options.geometry.split(',')
             if len(geoms)==1: geoms=inGeometryKeys(geoms[0]).split(',')
@@ -1209,7 +1244,12 @@ class ConfigBuilder(object):
     # for alca, skims, etc
     def addExtraStream(self, name, stream, workflow='full'):
             # define output module and go from there
-        output = cms.OutputModule("PoolOutputModule")
+        if self._options.rntuple_out:
+            extension = '.rntpl'
+            output = cms.OutputModule('RNTupleOutputModule')
+        else:
+            extension = '.root'
+            output = cms.OutputModule("PoolOutputModule")
         if stream.selectEvents.parameters_().__len__()!=0:
             output.SelectEvents = stream.selectEvents
         else:
@@ -1234,8 +1274,7 @@ class ConfigBuilder(object):
         else:
             output.outputCommands = stream.content
 
-
-        output.fileName = cms.untracked.string(self._options.dirout+stream.name+'.root')
+        output.fileName = cms.untracked.string(self._options.dirout+stream.name+extension)
 
         output.dataset  = cms.untracked.PSet( dataTier = stream.dataTier,
                                               filterName = cms.untracked.string(stream.name))
@@ -1351,8 +1390,8 @@ class ConfigBuilder(object):
             if shortName in alcaList and isinstance(alcastream,cms.FilteredStream):
                 if shortName in AlCaNoConcurrentLumis:
                     print("Setting numberOfConcurrentLuminosityBlocks=1 because of AlCa sequence {}".format(shortName))
-                    self._options.nConcurrentLumis = "1"
-                    self._options.nConcurrentIOVs = "1"
+                    self._options.nConcurrentLumis = 1
+                    self._options.nConcurrentIOVs = 1
                 output = self.addExtraStream(name,alcastream, workflow = workflow)
                 self.executeAndRemember('process.ALCARECOEventContent.outputCommands.extend(process.OutALCARECO'+shortName+'_noDrop.outputCommands)')
                 self.AlCaPaths.append(shortName)
@@ -1403,9 +1442,9 @@ class ConfigBuilder(object):
         __import__(loadFragment)
         self.process.load(loadFragment)
         ##inline the modules
-        self._options.inlineObjets+=','+stepSpec
+        self._options.inlineObjects+=','+stepSpec
 
-        getattr(self.process,stepSpec).nEvents = int(self._options.number)
+        getattr(self.process,stepSpec).nEvents = self._options.number
 
         #schedule it
         self.process.lhe_step = cms.Path( getattr( self.process,stepSpec)  )
@@ -1452,15 +1491,16 @@ class ConfigBuilder(object):
                 for name in genModules:
                     theObject = getattr(generatorModule,name)
                     if isinstance(theObject, cmstypes._Module):
-                        self._options.inlineObjets=name+','+self._options.inlineObjets
+                        self._options.inlineObjects=name+','+self._options.inlineObjects
                         if theObject.type_() in noConcurrentLumiGenerators:
                             print("Setting numberOfConcurrentLuminosityBlocks=1 because of generator {}".format(theObject.type_()))
-                            self._options.nConcurrentLumis = "1"
-                            self._options.nConcurrentIOVs = "1"
+                            self._options.nConcurrentLumis = 1
+                            self._options.nConcurrentIOVs = 1
                     elif isinstance(theObject, cms.Sequence) or isinstance(theObject, cmstypes.ESProducer):
-                        self._options.inlineObjets+=','+name
-
-            if stepSpec == self.GENDefaultSeq or stepSpec == 'pgen_genonly' or stepSpec == 'pgen_smear':
+                        self._options.inlineObjects+=','+name
+                    if name == 'ProductionFilterSequence':
+                        self.productionFilterSequence = 'ProductionFilterSequence'
+            if stepSpec == self.GENDefaultSeq or stepSpec == 'pgen_genonly':
                 if 'ProductionFilterSequence' in genModules and ('generator' in genModules):
                     self.productionFilterSequence = 'ProductionFilterSequence'
                 elif 'generator' in genModules:
@@ -1491,7 +1531,7 @@ class ConfigBuilder(object):
         #register to the genstepfilter the name of the path (static right now, but might evolve)
         self.executeAndRemember('process.genstepfilter.triggerConditions=cms.vstring("generation_step")')
 
-        if 'reGEN' in self.stepMap:
+        if 'reGEN' in self.stepMap or stepSpec == 'pgen_smear':
             #stop here
             return
 
@@ -1570,6 +1610,41 @@ class ConfigBuilder(object):
         _,_repackSeq,_ = self.loadDefaultOrSpecifiedCFF(stepSpec,self.REPACKDefaultCFF)
         self.scheduleSequence(_repackSeq,'digi2repack_step')
         return
+
+    def loadPhase2GTMenu(self, menuFile: str):
+        import importlib
+        menuPath = f'L1Trigger.Configuration.Phase2GTMenus.{menuFile}'
+        print(f"Loading P2GT menu from {menuPath}")
+        menuModule = importlib.import_module(menuPath)
+        
+        theMenu = menuModule.menu
+        triggerPaths = [] #we get a list of paths in each of these files to schedule
+
+        for triggerPathFile in theMenu:
+            self.loadAndRemember(triggerPathFile) #this load and remember will set the algo variable of the algoblock later
+
+            triggerPathModule = importlib.import_module(triggerPathFile)
+            for objName in dir(triggerPathModule):
+                obj = getattr(triggerPathModule, objName)
+                objType = type(obj)
+                if objType == cms.Path:
+                    triggerPaths.append(objName)
+        
+        triggerScheduleList = [getattr(self.process, name) for name in sorted(triggerPaths)] #get the actual paths to put in the schedule
+        self.schedule.extend(triggerScheduleList) #put them in the schedule for later
+    
+    # create the L1 GT step
+    # We abuse the stepSpec a bit as a way to specify a menu
+    def prepare_L1P2GT(self, stepSpec=None):
+        """ Run the GT emulation sequence on top of the L1 emulation step """
+        self.loadAndRemember(self.L1P2GTDefaultCFF)
+        self.scheduleSequence('l1tGTProducerSequence', 'Phase2L1GTProducer')
+        self.scheduleSequence('l1tGTAlgoBlockProducerSequence', 'Phase2L1GTAlgoBlockProducer')
+        if stepSpec == None:
+            defaultMenuFile = "step1_2024"
+            self.loadPhase2GTMenu(menuFile = defaultMenuFile)
+        else:
+            self.loadPhase2GTMenu(menuFile = stepSpec)
 
     def prepare_L1(self, stepSpec = None):
         """ Enrich the schedule with the L1 simulation step"""
@@ -1708,8 +1783,8 @@ class ConfigBuilder(object):
 
         expander=PrintAllModules()
         getattr(self.process,filterSeq).visit( expander )
-        self._options.inlineObjets+=','+expander.inliner
-        self._options.inlineObjets+=','+filterSeq
+        self._options.inlineObjects+=','+expander.inliner
+        self._options.inlineObjects+=','+filterSeq
 
         ## put the filtering path in the schedule
         self.scheduleSequence(filterSeq,'filtering_step')
@@ -1754,13 +1829,13 @@ class ConfigBuilder(object):
                 self._options.customisation_file_unsch.insert(0,"PhysicsTools/PatAlgos/slimming/miniAOD_tools.miniAOD_customizeAllMC")
 
         if self._options.hltProcess:
-            if len(self._options.customise_commands) > 1:
-                self._options.customise_commands = self._options.customise_commands + " \n"
-            self._options.customise_commands = self._options.customise_commands + "process.patTrigger.processName = \""+self._options.hltProcess+"\"\n"
-            self._options.customise_commands = self._options.customise_commands + "process.slimmedPatTrigger.triggerResults= cms.InputTag( 'TriggerResults::"+self._options.hltProcess+"' )\n"
-            self._options.customise_commands = self._options.customise_commands + "process.patMuons.triggerResults= cms.InputTag( 'TriggerResults::"+self._options.hltProcess+"' )\n"
+            self._customise_coms.append( f'process.patTrigger.processName = "{self._options.hltProcess}"')
+            self._customise_coms.append( f'process.slimmedPatTrigger.triggerResults= cms.InputTag( "TriggerResults::{self._options.hltProcess}" )')
+            self._customise_coms.append( f'process.patMuons.triggerResults= cms.InputTag( "TriggerResults::{self._options.hltProcess}" )')
 
-#            self.renameHLTprocessInSequence(sequence)
+        # cpu efficiency boost when running PAT/MINI by itself
+        if self.stepKeys[0] == 'PAT':
+            self._customise_coms.append( 'process.source.delayReadingEventProducts = cms.untracked.bool(False)')
 
         return
 
@@ -1775,26 +1850,55 @@ class ConfigBuilder(object):
     def prepare_NANO(self, stepSpec = '' ):
         print(f"in prepare_nano {stepSpec}")
         ''' Enrich the schedule with NANO '''
-        _,_nanoSeq,_nanoCff = self.loadDefaultOrSpecifiedCFF(stepSpec,self.NANODefaultCFF,self.NANODefaultSeq)
-        self.scheduleSequence(_nanoSeq,'nanoAOD_step')
-        custom = "nanoAOD_customizeCommon"
-        self._options.customisation_file.insert(0,'.'.join([_nanoCff,custom]))
-        if self._options.hltProcess:
-            if len(self._options.customise_commands) > 1:
-                self._options.customise_commands = self._options.customise_commands + " \n"
-            self._options.customise_commands = self._options.customise_commands + "process.unpackedPatTrigger.triggerResults= cms.InputTag( 'TriggerResults::"+self._options.hltProcess+"' )\n"
-
-    def prepare_NANOGEN(self, stepSpec = "nanoAOD"):
-        ''' Enrich the schedule with NANOGEN '''
-        # TODO: Need to modify this based on the input file type
-        fromGen = any([x in self.stepMap for x in ['LHE', 'GEN', 'AOD']])
-        _,_nanogenSeq,_nanogenCff = self.loadDefaultOrSpecifiedCFF(stepSpec,self.NANOGENDefaultCFF)
-        self.scheduleSequence(_nanogenSeq,'nanoAOD_step')
-        custom = "customizeNanoGEN" if fromGen else "customizeNanoGENFromMini"
-        if self._options.runUnscheduled:
-            self._options.customisation_file_unsch.insert(0, '.'.join([_nanogenCff, custom]))
+        if not '@' in stepSpec:
+            _,_nanoSeq,_nanoCff = self.loadDefaultOrSpecifiedCFF(stepSpec,self.NANODefaultCFF,self.NANODefaultSeq)
         else:
-            self._options.customisation_file.insert(0, '.'.join([_nanogenCff, custom]))
+            _nanoSeq = stepSpec
+            _nanoCff = self.NANODefaultCFF
+
+        print(_nanoSeq)
+        # create full specified sequence using autoNANO
+        from PhysicsTools.NanoAOD.autoNANO import autoNANO, expandNanoMapping
+        # if not a autoNANO mapping, load an empty customization, which later will be converted into the default.
+        _nanoCustoms = _nanoSeq.split('+') if '@' in stepSpec else ['']
+        _nanoSeq = _nanoSeq.split('+')
+        expandNanoMapping(_nanoSeq, autoNANO, 'sequence')
+        expandNanoMapping(_nanoCustoms, autoNANO, 'customize')
+        # make sure there are no duplicates while preserving the ordering
+        _nanoSeq = list(sorted(set(_nanoSeq), key=_nanoSeq.index))
+        _nanoCustoms = list(sorted(set(_nanoCustoms), key=_nanoCustoms.index))
+        # replace empty sequence with default
+        _nanoSeq = [seq if seq!='' else f"{self.NANODefaultCFF}.{self.NANODefaultSeq}" for seq in _nanoSeq]
+        _nanoCustoms = [cust if cust!='' else self.NANODefaultCustom for cust in _nanoCustoms]
+        # build and inject the sequence
+        if len(_nanoSeq) < 1 and '@' in stepSpec:
+            raise Exception(f'The specified mapping: {stepSpec} generates an empty NANO sequence. Please provide a valid mapping')
+        _seqToSchedule = []
+        for _subSeq in _nanoSeq:
+            if '.' in _subSeq:
+                _cff,_seq = _subSeq.split('.')
+                print("NANO: scheduling:",_seq,"from",_cff)
+                self.loadAndRemember(_cff)
+                _seqToSchedule.append(_seq)
+            elif '/' in _subSeq:
+                self.loadAndRemember(_subSeq)
+                _seqToSchedule.append(self.NANODefaultSeq)
+            else:
+                print("NANO: scheduling:",_subSeq)
+                _seqToSchedule.append(_subSeq)
+        self.scheduleSequence('+'.join(_seqToSchedule), 'nanoAOD_step')
+
+        # add the customisations
+        for custom in _nanoCustoms:
+            custom_path = custom if '.' in custom else '.'.join([_nanoCff,custom])
+            # customization order can be important for NANO, here later specified customise take precedence
+            self._options.customisation_file.append(custom_path)
+        if self._options.hltProcess:
+            self._customise_coms.append( f'process.unpackedPatTrigger.triggerResults= cms.InputTag( "TriggerResults::{self._options.hltProcess}" )')
+
+        # cpu efficiency boost when running NANO by itself
+        if self.stepKeys[0] == 'NANO':
+            self._customise_coms.append( 'process.source.delayReadingEventProducts = cms.untracked.bool(False)')
 
     def prepare_SKIM(self, stepSpec = "all"):
         ''' Enrich the schedule with skimming fragments'''
@@ -1807,9 +1911,15 @@ class ConfigBuilder(object):
             print("replacing %s process name - step SKIM:%s will use '%s'" % (stdHLTProcName, sequence, newHLTProcName))
 
         ## support @Mu+DiJet+@Electron configuration via autoSkim.py
-        from Configuration.Skimming.autoSkim import autoSkim
+        from Configuration.Skimming.autoSkim import autoSkim, autoSkimRunI
         skimlist = sequence.split('+')
         self.expandMapping(skimlist,autoSkim)
+
+        autoSkimRunIList = list(set(
+            item
+            for v in autoSkimRunI.values()
+            for item in v.split('+')
+        ))
 
         #print("dictionary for skims:", skimConfig.__dict__)
         for skim in skimConfig.__dict__:
@@ -1829,6 +1939,10 @@ class ConfigBuilder(object):
             shortname = skim.replace('SKIMStream','')
             if (sequence=="all"):
                 self.addExtraStream(skim,skimstream)
+            elif (sequence=="allRun1"):
+                if not shortname in autoSkimRunIList:
+                    continue
+                self.addExtraStream(skim,skimstream)
             elif (shortname in skimlist):
                 self.addExtraStream(skim,skimstream)
                 #add a DQM eventcontent for this guy
@@ -1846,7 +1960,7 @@ class ConfigBuilder(object):
                 for i in range(skimlist.count(shortname)):
                     skimlist.remove(shortname)
 
-        if (skimlist.__len__()!=0 and sequence!="all"):
+        if (skimlist.__len__()!=0 and sequence!="all" and sequence!="allRun1"):
             print('WARNING, possible typo with SKIM:'+'+'.join(skimlist))
             raise Exception('WARNING, possible typo with SKIM:'+'+'.join(skimlist))
 
@@ -2052,7 +2166,7 @@ class ConfigBuilder(object):
         self.expandMapping(postSequenceList,autoDQM,index=1)
 
         if len(set(sequenceList))!=len(sequenceList):
-            sequenceList=list(set(sequenceList))
+            sequenceList=list(OrderedSet(sequenceList))
             print("Duplicate entries for DQM:, using",sequenceList)
 
         pathName='dqmoffline_step'
@@ -2099,7 +2213,7 @@ class ConfigBuilder(object):
         self.expandMapping(harvestingList,combined_mapping,index=-1)
 
         if len(set(harvestingList))!=len(harvestingList):
-            harvestingList=list(set(harvestingList))
+            harvestingList=list(OrderedSet(harvestingList))
             print("Duplicate entries for HARVESTING, using",harvestingList)
 
         for name in harvestingList:
@@ -2285,7 +2399,7 @@ class ConfigBuilder(object):
             self.pythonCfgCode += command + "\n"
 
         #comma separated list of objects that deserve to be inlined in the configuration (typically from a modified config deep down)
-        for object in self._options.inlineObjets.split(','):
+        for object in self._options.inlineObjects.split(','):
             if not object:
                 continue
             if not hasattr(self.process,object):
@@ -2344,7 +2458,7 @@ class ConfigBuilder(object):
         self.pythonCfgCode+="from PhysicsTools.PatAlgos.tools.helpers import associatePatAlgosToolsTask\n"
         self.pythonCfgCode+="associatePatAlgosToolsTask(process)\n"
 
-        overrideThreads = (self._options.nThreads != "1")
+        overrideThreads = (self._options.nThreads != 1)
         overrideConcurrentLumis = (self._options.nConcurrentLumis != defaultOptions.nConcurrentLumis)
         overrideConcurrentIOVs = (self._options.nConcurrentIOVs != defaultOptions.nConcurrentIOVs)
 
@@ -2352,16 +2466,16 @@ class ConfigBuilder(object):
             self.pythonCfgCode +="\n"
             self.pythonCfgCode +="#Setup FWK for multithreaded\n"
             if overrideThreads:
-                self.pythonCfgCode +="process.options.numberOfThreads = "+self._options.nThreads+"\n"
-                self.pythonCfgCode +="process.options.numberOfStreams = "+self._options.nStreams+"\n"
-                self.process.options.numberOfThreads = int(self._options.nThreads)
-                self.process.options.numberOfStreams = int(self._options.nStreams)
+                self.pythonCfgCode +="process.options.numberOfThreads = {}\n".format(self._options.nThreads)
+                self.pythonCfgCode +="process.options.numberOfStreams = {}\n".format(self._options.nStreams)
+                self.process.options.numberOfThreads = self._options.nThreads
+                self.process.options.numberOfStreams = self._options.nStreams
             if overrideConcurrentLumis:
-                self.pythonCfgCode +="process.options.numberOfConcurrentLuminosityBlocks = "+self._options.nConcurrentLumis+"\n"
-                self.process.options.numberOfConcurrentLuminosityBlocks = int(self._options.nConcurrentLumis)
+                self.pythonCfgCode +="process.options.numberOfConcurrentLuminosityBlocks = {}\n".format(self._options.nConcurrentLumis)
+                self.process.options.numberOfConcurrentLuminosityBlocks = self._options.nConcurrentLumis
             if overrideConcurrentIOVs:
-                self.pythonCfgCode +="process.options.eventSetup.numberOfConcurrentIOVs = "+self._options.nConcurrentIOVs+"\n"
-                self.process.options.eventSetup.numberOfConcurrentIOVs = int(self._options.nConcurrentIOVs)
+                self.pythonCfgCode +="process.options.eventSetup.numberOfConcurrentIOVs = {}\n".format(self._options.nConcurrentIOVs)
+                self.process.options.eventSetup.numberOfConcurrentIOVs = self._options.nConcurrentIOVs
 
         if self._options.accelerators is not None:
             accelerators = self._options.accelerators.split(',')

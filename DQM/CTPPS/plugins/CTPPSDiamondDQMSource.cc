@@ -37,9 +37,6 @@
 #include "Geometry/VeryForwardGeometryBuilder/interface/CTPPSGeometry.h"
 #include "Geometry/Records/interface/VeryForwardRealGeometryRecord.h"
 
-// #include "CondFormats/RunInfo/interface/LHCInfo.h"
-// #include "CondFormats/DataRecord/interface/LHCInfoRcd.h"
-
 #include <string>
 
 //----------------------------------------------------------------------------------------------------
@@ -82,6 +79,17 @@ protected:
   void globalEndLuminosityBlock(const edm::LuminosityBlock&, const edm::EventSetup&) override;
 
 private:
+  // Helper method to transform coordinates to local coordinate system
+  CTPPSGeometry::Vector transformToLocalCoordinates(const CTPPSDetId& detId_pot,
+                                                    double x,
+                                                    double y,
+                                                    double z = 0) const {
+    auto localVector = CTPPSGeometry::Vector(x, y, z);
+    localVector -= diamTranslations_.at(detId_pot);
+    localVector = diamRotations_.at(detId_pot).Inverse() * localVector;
+    return localVector;
+  }
+
   // Constants
   /// Number of seconds per lumisection: used to compute hit rates in Hz
   static constexpr double SEC_PER_LUMI_SECTION = 23.31;
@@ -93,7 +101,9 @@ private:
   /// ns per HPTDC bin
   static constexpr double HPTDC_BIN_WIDTH_NS = 25. / 1024;
   static constexpr unsigned short CTPPS_PIXEL_STATION_ID = 2;
-  static constexpr unsigned short CTPPS_FAR_RP_ID = 3;
+  static constexpr unsigned short CTPPS_PIXEL_FAR_RP_ID = 3;
+  static constexpr unsigned short CTPPS_DIAMOND_CYL_STATION_ID = 1;
+  static constexpr unsigned short CTPPS_DIAMOND_CYL_RP_ID = 6;
   static constexpr unsigned short CTPPS_DIAMOND_NUM_OF_CHANNELS = 12;
   static constexpr unsigned short CTPPS_FED_ID_45 = 583;
   static constexpr unsigned short CTPPS_FED_ID_56 = 582;
@@ -115,7 +125,7 @@ private:
     MonitorElement* trackCorrelation = nullptr;
     MonitorElement* trackCorrelationLowMultiplicity = nullptr;
     MonitorElement* digiSentPercentage = nullptr;
-    SectorPlots(){};
+    SectorPlots() {}
     SectorPlots(DQMStore::IBooker& ibooker, unsigned int id, bool plotOnline);
   };
   /// plots related to one Diamond detector package
@@ -181,6 +191,9 @@ private:
     MonitorElement* hitProfile = nullptr;
     MonitorElement* hit_multiplicity = nullptr;
 
+    MonitorElement *leadingEdgeCumulativePerPlane_both = nullptr, *leadingEdgeCumulativePerPlane_le = nullptr,
+                   *trailingEdgeCumulativePerPlane_te = nullptr;
+    MonitorElement* TimeOverThresholdCumulativePerPlane = nullptr;
     MonitorElement* pixelTomography_far = nullptr;
     MonitorElement* EfficiencyWRTPixelsInPlane = nullptr;
 
@@ -220,7 +233,6 @@ private:
 
   edm::ESGetToken<CTPPSGeometry, VeryForwardRealGeometryRecord> ctppsGeometryRunToken_;
   edm::ESGetToken<CTPPSGeometry, VeryForwardRealGeometryRecord> ctppsGeometryEventToken_;
-  // edm::ESGetToken<LHCInfo, LHCInfoRcd> ctppsLhcInfoToken_;
 
   bool excludeMultipleHits_;
   const bool extract_digi_info_;
@@ -228,6 +240,9 @@ private:
     double global, withPixels;
   };
   std::unordered_map<CTPPSDetId, DiamondShifts> diamShifts_;
+  std::unordered_map<CTPPSDetId, double> diamHalfWidths_;
+  std::unordered_map<CTPPSDetId, ROOT::Math::Rotation3D> diamRotations_;
+  std::unordered_map<CTPPSDetId, ROOT::Math::DisplacementVector3D<ROOT::Math::Cartesian3D<double>>> diamTranslations_;
   std::vector<std::pair<edm::EventRange, int>> runParameters_;
   int centralOOT_;
   unsigned int verbosity_;
@@ -259,22 +274,22 @@ CTPPSDiamondDQMSource::SectorPlots::SectorPlots(DQMStore::IBooker& ibooker, unsi
   CTPPSDiamondDetId(id).armName(title, CTPPSDiamondDetId::nFull);
 
   trackCorrelation = ibooker.book2D("tracks correlation near-far",
-                                    title + " tracks correlation near-far;x (mm);x (mm)",
+                                    title + " tracks correlation near-far;track x 220nr_hr (mm);track x 220cyl (mm)",
                                     19. * INV_DISPLAY_RESOLUTION_FOR_HITS_MM,
                                     -1,
                                     18,
                                     19. * INV_DISPLAY_RESOLUTION_FOR_HITS_MM,
                                     -1,
                                     18);
-  trackCorrelationLowMultiplicity =
-      ibooker.book2D("tracks correlation with low multiplicity near-far",
-                     title + " tracks correlation with low multiplicity near-far;x (mm);x (mm)",
-                     19. * INV_DISPLAY_RESOLUTION_FOR_HITS_MM,
-                     -1,
-                     18,
-                     19. * INV_DISPLAY_RESOLUTION_FOR_HITS_MM,
-                     -1,
-                     18);
+  trackCorrelationLowMultiplicity = ibooker.book2D(
+      "tracks correlation with low multiplicity near-far",
+      title + " tracks correlation with low multiplicity near-far;track x 220nr_hr (mm);track x 220cyl(mm)",
+      19. * INV_DISPLAY_RESOLUTION_FOR_HITS_MM,
+      -1,
+      18,
+      19. * INV_DISPLAY_RESOLUTION_FOR_HITS_MM,
+      -1,
+      18);
 }
 
 //----------------------------------------------------------------------------------------------------
@@ -289,7 +304,7 @@ CTPPSDiamondDQMSource::PotPlots::PotPlots(DQMStore::IBooker& ibooker,
       LeadingOnlyCounter(0),
       TrailingOnlyCounter(0),
       CompleteCounter(0),
-      pixelTracksMap("Pixel track maps for efficiency", "Pixel track maps for efficiency", 25, 0, 25, 12, -2, 10) {
+      pixelTracksMap("Pixel track maps for efficiency", "Pixel track maps for efficiency", 25, 0, 25, 24, -6, 18) {
   std::string path, title;
   CTPPSDiamondDetId(id).rpName(path, CTPPSDiamondDetId::nPath);
   ibooker.setCurrentFolder(path);
@@ -494,9 +509,9 @@ CTPPSDiamondDQMSource::PlanePlots::PlanePlots(DQMStore::IBooker& ibooker, unsign
                                  25,
                                  0,
                                  25,
-                                 12,
-                                 -2,
-                                 10) {
+                                 24,
+                                 -6,
+                                 18) {
   std::string path, title;
   CTPPSDiamondDetId(id).planeName(path, CTPPSDiamondDetId::nPath);
   ibooker.setCurrentFolder(path);
@@ -512,16 +527,34 @@ CTPPSDiamondDQMSource::PlanePlots::PlanePlots(DQMStore::IBooker& ibooker, unsign
       "hit profile", title + " hit profile;x (mm)", 19. * INV_DISPLAY_RESOLUTION_FOR_HITS_MM, -0.5, 18.5);
   hit_multiplicity = ibooker.book1D("channels per plane", title + " channels per plane; ch per plane", 13, -0.5, 12.5);
 
+  leadingEdgeCumulativePerPlane_both = ibooker.book1D("leading edge (le and te)",
+                                                      title + " leading edge (le and te) (recHits); leading edge (ns)",
+                                                      25 * windowsNum,
+                                                      0,
+                                                      25 * windowsNum);
+  leadingEdgeCumulativePerPlane_le = ibooker.book1D("leading edge (le only)",
+                                                    title + " leading edge (le only) (DIGIs); leading edge (ns)",
+                                                    25 * windowsNum,
+                                                    0,
+                                                    25 * windowsNum);
+  trailingEdgeCumulativePerPlane_te = ibooker.book1D("trailing edge (te only)",
+                                                     title + " trailing edge (te only) (DIGIs); trailing edge (ns)",
+                                                     25 * windowsNum,
+                                                     0,
+                                                     25 * windowsNum);
+  TimeOverThresholdCumulativePerPlane =
+      ibooker.book1D("time over threshold", title + " time over threshold;time over threshold (ns)", 75, -25, 50);
+
   pixelTomography_far = ibooker.book2D("tomography pixel",
                                        title + " tomography with pixel;x + 25 OOT (mm);y (mm)",
                                        25 * windowsNum,
                                        0,
                                        25 * windowsNum,
-                                       8,
-                                       0,
+                                       16,
+                                       -8,
                                        8);
   EfficiencyWRTPixelsInPlane =
-      ibooker.book2D("Efficiency wrt pixels", title + " Efficiency wrt pixels;x (mm);y (mm)", 25, 0, 25, 12, -2, 10);
+      ibooker.book2D("Efficiency wrt pixels", title + " Efficiency wrt pixels;x (mm);y (mm)", 25, 0, 25, 24, -6, 18);
 }
 
 //----------------------------------------------------------------------------------------------------
@@ -551,12 +584,15 @@ CTPPSDiamondDQMSource::ChannelPlots::ChannelPlots(DQMStore::IBooker& ibooker, un
   HPTDCErrorFlags->setBinLabel(16, "MH  (%)");
 
   leadingEdgeCumulative_both = ibooker.book1D("leading edge (le and te)",
-                                              title + " leading edge (recHits); leading edge (ns)",
+                                              title + " leading edge (le and te) (recHits); leading edge (ns)",
                                               25 * windowsNum,
                                               0,
                                               25 * windowsNum);
-  leadingEdgeCumulative_le = ibooker.book1D(
-      "leading edge (le only)", title + " leading edge (DIGIs); leading edge (ns)", 25 * windowsNum, 0, 25 * windowsNum);
+  leadingEdgeCumulative_le = ibooker.book1D("leading edge (le only)",
+                                            title + " leading edge (le only) (DIGIs); leading edge (ns)",
+                                            25 * windowsNum,
+                                            0,
+                                            25 * windowsNum);
   trailingEdgeCumulative_te = ibooker.book1D("trailing edge (te only)",
                                              title + " trailing edge (te only) (DIGIs); trailing edge (ns)",
                                              25 * windowsNum,
@@ -574,8 +610,14 @@ CTPPSDiamondDQMSource::ChannelPlots::ChannelPlots(DQMStore::IBooker& ibooker, un
   //                    0,
   //                    75);
 
-  pixelTomography_far = ibooker.book2D(
-      "tomography pixel", "tomography with pixel;x + 25 OOT (mm);y (mm)", 25 * windowsNum, 0, 25 * windowsNum, 8, 0, 8);
+  pixelTomography_far = ibooker.book2D("tomography pixel",
+                                       "tomography with pixel;x + 25 OOT (mm);y (mm)",
+                                       25 * windowsNum,
+                                       0,
+                                       25 * windowsNum,
+                                       16,
+                                       -8,
+                                       8);
 
   hit_rate = ibooker.book1D("hit rate", title + "hit rate;rate (Hz)", 40, 0, 20);
 
@@ -594,7 +636,6 @@ CTPPSDiamondDQMSource::CTPPSDiamondDQMSource(const edm::ParameterSet& ps)
           ps.getUntrackedParameter<edm::InputTag>("tagDiamondLocalTracks"))),
       ctppsGeometryRunToken_(esConsumes<CTPPSGeometry, VeryForwardRealGeometryRecord, edm::Transition::BeginRun>()),
       ctppsGeometryEventToken_(esConsumes<CTPPSGeometry, VeryForwardRealGeometryRecord>()),
-      // ctppsLhcInfoToken_(esConsumes<LHCInfo, LHCInfoRcd>()),
       excludeMultipleHits_(ps.getParameter<bool>("excludeMultipleHits")),
       extract_digi_info_(ps.getParameter<bool>("extractDigiInfo")),
       centralOOT_(-999),
@@ -634,8 +675,12 @@ void CTPPSDiamondDQMSource::dqmBeginRun(const edm::Run& iRun, const edm::EventSe
       const CTPPSDiamondDetId diam_id(it->first);
       const auto diam = geom.sensor(it->first);
       diamShifts_[diam_id].global = diam->translation().x() - diam->getDiamondDimensions().xHalfWidth;
+      diamRotations_[diam_id] = diam->rotation();
+      diamTranslations_[diam_id] = diam->translation();
+      diamHalfWidths_[diam_id] = diam->getDiamondDimensions().xHalfWidth;
+
       if (iRun.run() > FIRST_RUN_W_PIXELS) {  // pixel installed
-        const CTPPSPixelDetId pixid(diam_id.arm(), CTPPS_PIXEL_STATION_ID, CTPPS_FAR_RP_ID);
+        const CTPPSPixelDetId pixid(diam_id.arm(), CTPPS_PIXEL_STATION_ID, CTPPS_PIXEL_FAR_RP_ID);
         auto pix = geom.sensor(pixid);
         // Rough alignement of pixel detector for diamond tomography
         diamShifts_[diam_id].withPixels =
@@ -725,7 +770,6 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
   event.getByToken(tokenDiamondTrack_, diamondLocalTracks);
 
   const CTPPSGeometry* ctppsGeometry = &iSetup.getData(ctppsGeometryEventToken_);
-  // const LHCInfo* hLhcInfo = &iSetup.getData(ctppsLhcInfoToken_);
 
   // check validity
   bool valid = true;
@@ -759,42 +803,66 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
   //------------------------------
   // Using CTPPSDiamondLocalTrack
   if (plotOffline_)
-    for (const auto& tracks : *diamondLocalTracks) {
-      const CTPPSDiamondDetId detId_near(tracks.detId());
 
-      for (const auto& track : tracks) {
-        if (!track.isValid())
-          continue;
-        if (potPlots_.count(detId_near.rpId()) == 0)
-          continue;
-        TH1F* trackHistoInTimeTmp = potPlots_[detId_near.rpId()].trackDistribution->getTH1F();
-        int startBin_near =
-            trackHistoInTimeTmp->FindBin(track.x0() - diamShifts_[detId_near.rpId()].global - track.x0Sigma());
-        int numOfBins_near = 2 * track.x0Sigma() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
+    // diamond timing detectors are located in:
+    //   - 220cyl: "cylindrical pot" station  (id=1), in horizontal Roman Pot with id=6 ("far")
+    //   - 220nr_hr: "220m"  station (id=2), in horizontal Roman Pot with id=2 ("near horizontal")
 
-        for (const auto& tracks_far : *diamondLocalTracks) {
-          CTPPSDiamondDetId detId_far(tracks_far.detId());
-          if (detId_near.arm() != detId_far.arm() || detId_near.station() == detId_far.station())
+    for (const auto& tracks_220nr_hr : *diamondLocalTracks) {
+      // to preprare correlation plot, we need to select tracks from nr_hr pot in 220m station
+      const CTPPSDiamondDetId detId_220nr_hr(tracks_220nr_hr.detId());
+
+      // selecting only tracks from 220nr station, realised as skipping tracks from 220cyl station
+      if ((detId_220nr_hr.rp() == CTPPS_DIAMOND_CYL_RP_ID) &&
+          (detId_220nr_hr.station() == CTPPS_DIAMOND_CYL_STATION_ID))
+        continue;
+
+      if (potPlots_.count(detId_220nr_hr.rpId()) == 0)
+        continue;
+      TH1F* trackHistoInTimeTmp = potPlots_[detId_220nr_hr.rpId()].trackDistribution->getTH1F();
+
+      for (const auto& track_220nr_hr : tracks_220nr_hr) {
+        if (!track_220nr_hr.isValid())
+          continue;
+
+        // get the bins from per-pot plots
+        int startBin_220nr_hr = trackHistoInTimeTmp->FindBin(
+            track_220nr_hr.x0() - diamShifts_[detId_220nr_hr.rpId()].global - track_220nr_hr.x0Sigma());
+        int numOfBins_220nr_hr = 2 * track_220nr_hr.x0Sigma() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
+
+        for (const auto& tracks_220cyl : *diamondLocalTracks) {
+          CTPPSDiamondDetId detId_220cyl(tracks_220cyl.detId());
+
+          // select tracks in the same arm, but belonging to the cylindrical pot
+          // that means skipping tracks from the opposite arm (skip if 220nr_hr.arm != 220cyl.arm)
+          // and skipping tracks from the 220nr_hr pot  (skip if 220nr_hr == 220cyl.station)
+          if (detId_220nr_hr.arm() != detId_220cyl.arm() || detId_220nr_hr.station() == detId_220cyl.station())
             continue;
-          for (const auto& track_far : tracks_far) {
-            if (!track.isValid())
+
+          if (sectorPlots_.count(detId_220cyl.armId()) == 0)
+            continue;
+
+          TH2F* trackHistoTmp = sectorPlots_[detId_220cyl.armId()].trackCorrelation->getTH2F();
+          TAxis* trackHistoTmpXAxis = trackHistoTmp->GetXaxis();
+          TAxis* trackHistoTmpYAxis = trackHistoTmp->GetYaxis();
+
+          for (const auto& track_220cyl : tracks_220cyl) {
+            if (!track_220cyl.isValid())
               continue;
-            if (sectorPlots_.count(detId_far.armId()) == 0)
-              continue;
-            TH2F* trackHistoTmp = sectorPlots_[detId_far.armId()].trackCorrelation->getTH2F();
-            TAxis* trackHistoTmpXAxis = trackHistoTmp->GetXaxis();
-            TAxis* trackHistoTmpYAxis = trackHistoTmp->GetYaxis();
-            int startBin_far = trackHistoTmpYAxis->FindBin(track_far.x0() - diamShifts_[detId_far.rpId()].global -
-                                                           track_far.x0Sigma());
-            int numOfBins_far = 2 * track_far.x0Sigma() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
-            for (int i = 0; i < numOfBins_near; ++i)
-              for (int y = 0; y < numOfBins_far; ++y) {
-                trackHistoTmp->Fill(trackHistoTmpXAxis->GetBinCenter(startBin_near + i),
-                                    trackHistoTmpYAxis->GetBinCenter(startBin_far + y));
-                if (tracks.size() < 3 && tracks_far.size() < trackCorrelationThreshold_)
-                  sectorPlots_[detId_far.armId()].trackCorrelationLowMultiplicity->Fill(
-                      trackHistoTmpXAxis->GetBinCenter(startBin_near + i),
-                      trackHistoTmpYAxis->GetBinCenter(startBin_far + y));
+            int startBin_220cyl = trackHistoTmpYAxis->FindBin(
+                track_220cyl.x0() - diamShifts_[detId_220cyl.rpId()].global - track_220cyl.x0Sigma());
+            int numOfBins_220cyl = 2 * track_220cyl.x0Sigma() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
+
+            // fill the correlation plot
+            for (int i = 0; i < numOfBins_220nr_hr; ++i)
+              for (int y = 0; y < numOfBins_220cyl; ++y) {
+                float track_220nr_hr_x = trackHistoTmpXAxis->GetBinCenter(startBin_220nr_hr + i);
+                float track_220cyl_x = trackHistoTmpYAxis->GetBinCenter(startBin_220cyl + y);
+                trackHistoTmp->Fill(track_220nr_hr_x, track_220cyl_x);
+                // fill low multiplicity histogram
+                if (tracks_220nr_hr.size() < 3 && tracks_220cyl.size() < trackCorrelationThreshold_)
+                  sectorPlots_[detId_220cyl.armId()].trackCorrelationLowMultiplicity->Fill(track_220nr_hr_x,
+                                                                                           track_220cyl_x);
               }
           }
         }
@@ -884,7 +952,6 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
   auto lumiCache = luminosityBlockCache(event.getLuminosityBlock().index());
   for (const auto& rechits : *diamondRecHits) {
     const CTPPSDiamondDetId detId(rechits.detId()), detId_pot(detId.rpId());
-    const auto& x_shift = diamShifts_.at(detId_pot);
 
     for (const auto& rechit : rechits) {
       planes_inclusive[detId_pot].insert(detId.plane());
@@ -897,6 +964,9 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
         continue;
 
       potPlots_[detId_pot].recHitTime->Fill(rechit.time());
+      // coordinates of the rechit in the local coordinate system are needed for the rotated pot
+      auto localRecHit = transformToLocalCoordinates(detId_pot, rechit.x(), rechit.y(), rechit.z());
+      auto localRecHitLeftX = localRecHit.x() + diamHalfWidths_.at(detId_pot) - 0.5 * rechit.xWidth();
 
       float UFSDShift = 0.0;
       if (rechit.yWidth() < 3)
@@ -905,7 +975,7 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
       if (rechit.toT() != 0 && centralOOT_ != -999 && rechit.ootIndex() == centralOOT_) {
         TH2F* hitHistoTmp = potPlots_[detId_pot].hitDistribution2d->getTH2F();
         TAxis* hitHistoTmpYAxis = hitHistoTmp->GetYaxis();
-        int startBin = hitHistoTmpYAxis->FindBin(rechit.x() - x_shift.global - 0.5 * rechit.xWidth());
+        int startBin = hitHistoTmpYAxis->FindBin(localRecHitLeftX);
         int numOfBins = rechit.xWidth() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
         for (int i = 0; i < numOfBins; ++i)
           hitHistoTmp->Fill(detId.plane() + UFSDShift, hitHistoTmpYAxis->GetBinCenter(startBin + i));
@@ -913,7 +983,7 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
         if (!perLSsaving_ && plotOnline_) {
           hitHistoTmp = lumiCache->hitDistribution2dMap[detId_pot].get();
           hitHistoTmpYAxis = hitHistoTmp->GetYaxis();
-          startBin = hitHistoTmpYAxis->FindBin(rechit.x() - x_shift.global - 0.5 * rechit.xWidth());
+          startBin = hitHistoTmpYAxis->FindBin(localRecHitLeftX);
           numOfBins = rechit.xWidth() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
           for (int i = 0; i < numOfBins; ++i)
             hitHistoTmp->Fill(detId.plane() + UFSDShift, hitHistoTmpYAxis->GetBinCenter(startBin + i));
@@ -927,7 +997,7 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
 
         TH2F* hitHistoOOTTmp = potPlots_[detId_pot].hitDistribution2dOOT->getTH2F();
         TAxis* hitHistoOOTTmpYAxis = hitHistoOOTTmp->GetYaxis();
-        int startBin = hitHistoOOTTmpYAxis->FindBin(rechit.x() - x_shift.global - 0.5 * rechit.xWidth());
+        int startBin = hitHistoOOTTmpYAxis->FindBin(localRecHitLeftX);
         int numOfBins = rechit.xWidth() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
         for (int i = 0; i < numOfBins; ++i)
           hitHistoOOTTmp->Fill(detId.plane() + 1. / windowsNum_ * rechit.ootIndex(),
@@ -937,7 +1007,7 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
         // Only leading
         TH2F* hitHistoOOTTmp = potPlots_[detId_pot].hitDistribution2dOOT_le->getTH2F();
         TAxis* hitHistoOOTTmpYAxis = hitHistoOOTTmp->GetYaxis();
-        int startBin = hitHistoOOTTmpYAxis->FindBin(rechit.x() - x_shift.global - 0.5 * rechit.xWidth());
+        int startBin = hitHistoOOTTmpYAxis->FindBin(localRecHitLeftX);
         int numOfBins = rechit.xWidth() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
         for (int i = 0; i < numOfBins; ++i)
           hitHistoOOTTmp->Fill(detId.plane() + 1. / windowsNum_ * rechit.ootIndex(),
@@ -946,9 +1016,6 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
       if (rechit.ootIndex() != CTPPSDiamondRecHit::TIMESLICE_WITHOUT_LEADING &&
           potPlots_[detId_pot].activity_per_bx.count(rechit.ootIndex()) > 0)
         potPlots_[detId_pot].activity_per_bx.at(rechit.ootIndex())->Fill(event.bunchCrossing());
-
-      // if(plotOffline_)
-      //   potPlots_[detId_pot].TOTVsLS->Fill(event.luminosityBlock(),rechit.toT());
     }
   }
 
@@ -962,6 +1029,8 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
   for (const auto& tracks : *diamondLocalTracks) {
     const CTPPSDiamondDetId detId(tracks.detId()), detId_pot(detId.rpId());
     const auto& x_shift = diamShifts_.at(detId_pot);
+    // extract the rotation angle for the diamond pot
+    auto cosRotAngle = diamRotations_.at(detId_pot) * CTPPSGeometry::Vector(1, 0, 0);
 
     for (const auto& track : tracks) {
       if (!track.isValid())
@@ -982,7 +1051,13 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
 
       if (centralOOT_ != -999 && track.ootIndex() == centralOOT_) {
         TH1F* trackHistoInTimeTmp = potPlots_[detId_pot].trackDistribution->getTH1F();
-        int startBin = trackHistoInTimeTmp->FindBin(track.x0() - x_shift.global - track.x0Sigma());
+
+        // X coordinate of the left edge of the track in the local coordinate system
+        auto localTrackX =
+            (track.x0() - diamTranslations_.at(detId_pot).x() + diamHalfWidths_.at(detId_pot) - track.x0Sigma()) /
+            cosRotAngle.x();
+
+        int startBin = trackHistoInTimeTmp->FindBin((localTrackX));
         int numOfBins = 2 * track.x0Sigma() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
         for (int i = 0; i < numOfBins; ++i)
           trackHistoInTimeTmp->Fill(trackHistoInTimeTmp->GetBinCenter(startBin + i));
@@ -990,7 +1065,6 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
       if (plotOffline_ && !perLSsaving_) {
         // potPlots_[detId_pot].trackTimeVsLS->Fill(event.luminosityBlock(),track.time());
         potPlots_[detId_pot].trackTimeVsBX->Fill(event.bunchCrossing(), track.time());
-        //potPlots_[detId_pot].trackTimeVsXAngle->Fill(hLhcInfo->crossingAngle(), track.time());
       }
     }
   }
@@ -1060,7 +1134,7 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
         if (ds.size() > 1)
           continue;
         const CTPPSPixelDetId pixId(ds.detId());
-        if (pixId.station() != CTPPS_PIXEL_STATION_ID || pixId.rp() != CTPPS_FAR_RP_ID)
+        if (pixId.station() != CTPPS_PIXEL_STATION_ID || pixId.rp() != CTPPS_PIXEL_FAR_RP_ID)
           continue;
         for (const auto& lt : ds) {
           if (lt.isValid() && pixId.arm() == detId_pot.arm()) {
@@ -1116,6 +1190,13 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
           planePlots_[detId_plane].digiProfileCumulativePerPlane->Fill(detId.channel());
           channelsPerPlane[detId_plane]++;
         }
+
+        // Check dropped trailing edges
+        if ((digi.trailingEdge() == 0) && (digi.leadingEdge() != 0)) {
+          planePlots_[detId_plane].leadingEdgeCumulativePerPlane_le->Fill(HPTDC_BIN_WIDTH_NS * digi.leadingEdge());
+        } else if ((digi.leadingEdge() == 0 && (digi.trailingEdge() != 0))) {  // check dropped leading edges
+          planePlots_[detId_plane].trailingEdgeCumulativePerPlane_te->Fill(HPTDC_BIN_WIDTH_NS * digi.trailingEdge());
+        }
       }
     }
   }
@@ -1131,10 +1212,17 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
         continue;
       if (rechit.toT() == 0)
         continue;
+
+      if (rechit.ootIndex() != CTPPSDiamondRecHit::TIMESLICE_WITHOUT_LEADING) {
+        planePlots_[detId_plane].leadingEdgeCumulativePerPlane_both->Fill(rechit.time() + 25 * rechit.ootIndex());
+        planePlots_[detId_plane].TimeOverThresholdCumulativePerPlane->Fill(rechit.toT());
+      }
       if (planePlots_.count(detId_plane) != 0) {
         if (centralOOT_ != -999 && rechit.ootIndex() == centralOOT_) {
           TH1F* hitHistoTmp = planePlots_[detId_plane].hitProfile->getTH1F();
-          int startBin = hitHistoTmp->FindBin(rechit.x() - diamShifts_.at(detId_pot).global - 0.5 * rechit.xWidth());
+          // coordinates of the rechit in the local coordinate system are needed for the rotated pot
+          auto localRecHit = transformToLocalCoordinates(detId_pot, rechit.x(), rechit.y(), rechit.z());
+          int startBin = hitHistoTmp->FindBin(localRecHit.x() + diamHalfWidths_.at(detId_pot) - 0.5 * rechit.xWidth());
           int numOfBins = rechit.xWidth() * INV_DISPLAY_RESOLUTION_FOR_HITS_MM;
           for (int i = 0; i < numOfBins; ++i)
             hitHistoTmp->Fill(hitHistoTmp->GetBinCenter(startBin + i));
@@ -1146,7 +1234,7 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
   //Tomography of diamonds using pixel and Efficiency WRT Pixels
   for (const auto& ds : *pixelTracks) {
     const CTPPSPixelDetId pixId(ds.detId());
-    if (pixId.station() != CTPPS_PIXEL_STATION_ID || pixId.rp() != CTPPS_FAR_RP_ID)
+    if (pixId.station() != CTPPS_PIXEL_STATION_ID || pixId.rp() != CTPPS_PIXEL_FAR_RP_ID)
       continue;
     if (ds.size() > 1)
       continue;
@@ -1264,7 +1352,7 @@ void CTPPSDiamondDQMSource::analyze(const edm::Event& event, const edm::EventSet
 
       for (const auto& ds : *pixelTracks) {
         const CTPPSPixelDetId pixId(ds.detId());
-        if (pixId.station() != CTPPS_PIXEL_STATION_ID || pixId.rp() != CTPPS_FAR_RP_ID)
+        if (pixId.station() != CTPPS_PIXEL_STATION_ID || pixId.rp() != CTPPS_PIXEL_FAR_RP_ID)
           continue;
         if (ds.size() > 1)
           continue;

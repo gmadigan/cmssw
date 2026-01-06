@@ -58,6 +58,7 @@ private:
   void fillSimHits(std::map<int, float>&, const edm::Event&, const edm::EventSetup&);
   edm::InputTag simTracks_;
   edm::InputTag genParticles_;
+  edm::InputTag genBarcodes_;
   edm::InputTag simVertices_;
   edm::InputTag trackingParticles_;
   edm::InputTag caloParticles_;
@@ -65,6 +66,7 @@ private:
   std::vector<edm::InputTag> collectionTags_;
   edm::EDGetTokenT<std::vector<SimTrack>> simTracksToken_;
   edm::EDGetTokenT<std::vector<reco::GenParticle>> genParticlesToken_;
+  edm::EDGetTokenT<std::vector<int>> genBarcodesToken_;
   edm::EDGetTokenT<std::vector<SimVertex>> simVerticesToken_;
   edm::EDGetTokenT<std::vector<TrackingParticle>> trackingParticlesToken_;
   edm::EDGetTokenT<std::vector<CaloParticle>> caloParticlesToken_;
@@ -89,6 +91,7 @@ private:
 CaloParticleDebugger::CaloParticleDebugger(const edm::ParameterSet& iConfig)
     : simTracks_(iConfig.getParameter<edm::InputTag>("simTracks")),
       genParticles_(iConfig.getParameter<edm::InputTag>("genParticles")),
+      genBarcodes_(iConfig.getParameter<edm::InputTag>("genBarcodes")),
       simVertices_(iConfig.getParameter<edm::InputTag>("simVertices")),
       trackingParticles_(iConfig.getParameter<edm::InputTag>("trackingParticles")),
       caloParticles_(iConfig.getParameter<edm::InputTag>("caloParticles")),
@@ -97,6 +100,7 @@ CaloParticleDebugger::CaloParticleDebugger(const edm::ParameterSet& iConfig)
   edm::ConsumesCollector&& iC = consumesCollector();
   simTracksToken_ = iC.consumes<std::vector<SimTrack>>(simTracks_);
   genParticlesToken_ = iC.consumes<std::vector<reco::GenParticle>>(genParticles_);
+  genBarcodesToken_ = iC.consumes<std::vector<int>>(genBarcodes_);
   simVerticesToken_ = iC.consumes<std::vector<SimVertex>>(simVertices_);
   trackingParticlesToken_ = iC.consumes<std::vector<TrackingParticle>>(trackingParticles_);
   caloParticlesToken_ = iC.consumes<std::vector<CaloParticle>>(caloParticles_);
@@ -118,11 +122,10 @@ void CaloParticleDebugger::analyze(const edm::Event& iEvent, const edm::EventSet
   using namespace edm;
   using std::begin;
   using std::end;
-  using std::iota;
-  using std::sort;
 
   edm::Handle<std::vector<SimTrack>> simTracksH;
   edm::Handle<std::vector<reco::GenParticle>> genParticlesH;
+  edm::Handle<std::vector<int>> genBarcodesH;
   edm::Handle<std::vector<SimVertex>> simVerticesH;
   edm::Handle<std::vector<TrackingParticle>> trackingParticlesH;
   edm::Handle<std::vector<CaloParticle>> caloParticlesH;
@@ -130,139 +133,112 @@ void CaloParticleDebugger::analyze(const edm::Event& iEvent, const edm::EventSet
 
   iEvent.getByToken(simTracksToken_, simTracksH);
   auto const& tracks = *simTracksH.product();
-  std::vector<int> sorted_tracks_idx(tracks.size());
-  iota(begin(sorted_tracks_idx), end(sorted_tracks_idx), 0);
-  sort(begin(sorted_tracks_idx), end(sorted_tracks_idx), [&tracks](int i, int j) {
-    return tracks[i].momentum().eta() < tracks[j].momentum().eta();
-  });
 
   iEvent.getByToken(genParticlesToken_, genParticlesH);
   auto const& genParticles = *genParticlesH.product();
-  std::vector<int> sorted_genParticles_idx(genParticles.size());
-  iota(begin(sorted_genParticles_idx), end(sorted_genParticles_idx), 0);
-  sort(begin(sorted_genParticles_idx), end(sorted_genParticles_idx), [&genParticles](int i, int j) {
-    return genParticles[i].momentum().eta() < genParticles[j].momentum().eta();
-  });
+
+  iEvent.getByToken(genBarcodesToken_, genBarcodesH);
+  auto const& genBarcodes = *genBarcodesH.product();
 
   iEvent.getByToken(simVerticesToken_, simVerticesH);
   auto const& vertices = *simVerticesH.product();
-  std::vector<int> sorted_vertices_idx(vertices.size());
-  iota(begin(sorted_vertices_idx), end(sorted_vertices_idx), 0);
-  sort(begin(sorted_vertices_idx), end(sorted_vertices_idx), [&vertices](int i, int j) {
-    return vertices[i].vertexId() < vertices[j].vertexId();
-  });
 
   iEvent.getByToken(trackingParticlesToken_, trackingParticlesH);
   auto const& trackingpart = *trackingParticlesH.product();
-  std::vector<int> sorted_tp_idx(trackingpart.size());
-  iota(begin(sorted_tp_idx), end(sorted_tp_idx), 0);
-  sort(begin(sorted_tp_idx), end(sorted_tp_idx), [&trackingpart](int i, int j) {
-    return trackingpart[i].eta() < trackingpart[j].eta();
-  });
 
   iEvent.getByToken(caloParticlesToken_, caloParticlesH);
   auto const& calopart = *caloParticlesH.product();
-  std::vector<int> sorted_cp_idx(calopart.size());
-  iota(begin(sorted_cp_idx), end(sorted_cp_idx), 0);
-  sort(begin(sorted_cp_idx), end(sorted_cp_idx), [&calopart](int i, int j) {
-    return calopart[i].eta() < calopart[j].eta();
-  });
 
   iEvent.getByToken(simClustersToken_, simClustersH);
   auto const& simclusters = *simClustersH.product();
-  std::vector<int> sorted_simcl_idx(simclusters.size());
-  iota(begin(sorted_simcl_idx), end(sorted_simcl_idx), 0);
-  sort(begin(sorted_simcl_idx), end(sorted_simcl_idx), [&simclusters](int i, int j) {
-    return simclusters[i].eta() < simclusters[j].eta();
-  });
 
   // Let's first fill in hits information
   std::map<int, float> detIdToTotalSimEnergy;
   fillSimHits(detIdToTotalSimEnergy, iEvent, iSetup);
 
-  int idx = 0;
-
   std::map<int, int> trackid_to_track_index;
   LogVerbatim("CaloParticleDebuggerSimTracks") << "\n\n**Printing SimTracks information **";
   LogVerbatim("CaloParticleDebuggerSimTracks") << "IDX\tTrackId\tPDGID\tMOMENTUM(x,y,z,E)\tVertexIdx\tGenPartIdx";
-  for (auto i : sorted_tracks_idx) {
+  for (size_t i = 0; i < tracks.size(); ++i) {
     auto const& t = tracks[i];
-    LogVerbatim("CaloParticleDebuggerSimTracks") << idx << "\t" << t.trackId() << "\t" << t;
     LogVerbatim("CaloParticleDebuggerSimTracks")
-        << "Crossed  Boundary: " << t.crossedBoundary() << "  Position Boundary: " << t.getPositionAtBoundary()
-        << "  Momentum Boundary: " << t.getMomentumAtBoundary() << "  Vtx:               " << t.vertIndex()
+        << i << "\t" << t.trackId() << "\t" << t << "  Crossed  Boundary: " << t.crossedBoundary()
+        << "  Vtx: " << t.vertIndex() << " isFromBackScattering: " << t.isFromBackScattering()
+        << " isPrimary: " << t.isPrimary() << " ParentID: " << t.getPrimaryID()
+        << "  Position Boundary: " << t.getPositionAtBoundary() << "  Momentum Boundary: " << t.getMomentumAtBoundary()
         << "  Momemtum Origin:   " << t.momentum();
-    trackid_to_track_index[t.trackId()] = idx;
-    idx++;
+    trackid_to_track_index[t.trackId()] = i;
   }
 
   LogVerbatim("CaloParticleDebuggerGenParticles") << "\n\n**Printing GenParticles information **";
-  LogVerbatim("CaloParticleDebuggerGenParticles") << "IDX\tPDGID\tMOMENTUM(x,y,z)\tVertex(x,y,z)";
-  for (auto i : sorted_genParticles_idx) {
+  LogVerbatim("CaloParticleDebuggerGenParticles") << "BARCODE\tID\tPDGID\tMOMENTUM(x,y,z)\tVertex(x,y,z)";
+  for (size_t i = 0; i < genParticles.size(); ++i) {
     auto const& gp = genParticles[i];
     LogVerbatim("CaloParticleDebuggerGenParticles")
-        << i << "\t" << gp.pdgId() << "\t" << gp.momentum() << "\t" << gp.vertex();
+        << genBarcodes[i] << "\t" << i << "\t" << gp.pdgId() << "\t" << gp.momentum() << "\t" << gp.vertex();
   }
 
   LogVerbatim("CaloParticleDebuggerSimVertices") << "\n\n**Printing SimVertex information **";
   LogVerbatim("CaloParticleDebuggerSimVertices") << "IDX\tPOSITION(x,y,z)\tPARENT_INDEX\tVERTEX_ID";
-  for (auto i : sorted_vertices_idx) {
+  for (size_t i = 0; i < vertices.size(); ++i) {
     auto const& v = vertices[i];
     LogVerbatim("CaloParticleDebuggerSimVertices") << i << "\t" << v;
   }
 
   LogVerbatim("CaloParticleDebuggerTrackingParticles") << "\n\n**Printing TrackingParticles information **";
-  for (auto i : sorted_tp_idx) {
+  for (size_t i = 0; i < trackingpart.size(); ++i) {
     auto const& tp = trackingpart[i];
     LogVerbatim("CaloParticleDebuggerTrackingParticles") << i << "\t" << tp;
   }
 
   LogVerbatim("CaloParticleDebuggerCaloParticles") << "\n\n**Printing CaloParticles information **";
-  idx = 0;
-  for (auto i : sorted_cp_idx) {
+  int totalSimCl_in_event = 0;
+  std::set<int> simClusters_in_CaloParticles;
+  for (size_t i = 0; i < calopart.size(); ++i) {
     auto const& cp = calopart[i];
-    LogVerbatim("CaloParticleDebuggerCaloParticles")
-        << "\n\n"
-        << idx++ << " |Eta|: " << std::abs(cp.momentum().eta()) << "\tType: " << cp.pdgId()
-        << "\tEnergy: " << cp.energy() << "\tIdx: " << cp.g4Tracks()[0].trackId();  // << cp ;
+    LogVerbatim("CaloParticleDebuggerCaloParticles") << "\n\n"
+                                                     << i << "\tType: " << cp.pdgId() << "\tEnergy: " << cp.energy()
+                                                     << "\tBarcode: " << cp.g4Tracks()[0].genpartIndex()
+                                                     << " G4_trackID: " << cp.g4Tracks()[0].trackId();  // << cp ;
     double total_sim_energy = 0.;
-    double total_cp_energy = 0.;
     LogVerbatim("CaloParticleDebuggerCaloParticles") << "--> Overall simclusters in CP: " << cp.simClusters().size();
+    totalSimCl_in_event += cp.simClusters().size();
     // All the next mess just to print the simClusters ordered
     auto const& simcs = cp.simClusters();
-    std::vector<int> sorted_sc_idx(simcs.size());
-    iota(begin(sorted_sc_idx), end(sorted_sc_idx), 0);
-    sort(begin(sorted_sc_idx), end(sorted_sc_idx), [&simcs](int i, int j) {
-      return simcs[i]->momentum().eta() < simcs[j]->momentum().eta();
-    });
-    for (auto i : sorted_sc_idx) {
-      LogVerbatim("CaloParticleDebuggerCaloParticles") << *(simcs[i]);
+    for (size_t j = 0; j < simcs.size(); ++j) {
+      LogVerbatim("CaloParticleDebuggerCaloParticles") << *(simcs[j]);
+      simClusters_in_CaloParticles.insert(simcs[j]->g4Tracks()[0].trackId());
     }
 
     for (auto const& sc : cp.simClusters()) {
       for (auto const& cl : sc->hits_and_fractions()) {
         total_sim_energy += detIdToTotalSimEnergy[cl.first] * cl.second;
-        total_cp_energy += cp.energy() * cl.second;
       }
     }
     LogVerbatim("CaloParticleDebuggerCaloParticles")
         << "--> Overall SC energy (sum using sim energies): " << total_sim_energy;
-    LogVerbatim("CaloParticleDebuggerCaloParticles")
-        << "--> Overall SC energy (sum using CaloP energies): " << total_cp_energy;
   }
+  LogVerbatim("CaloParticleDebuggerCaloParticles")
+      << "--> Overall SCs attached to CPs:                " << totalSimCl_in_event;
+  LogVerbatim("CaloParticleDebuggerCaloParticles")
+      << "--> Overall SCs in the event:                   " << simclusters.size();
+  LogVerbatim("CaloParticleDebuggerCaloParticles")
+      << "--> Orphan SCs in the event:                    " << simclusters.size() - totalSimCl_in_event;
 
-  idx = 0;
   LogVerbatim("CaloParticleDebuggerSimClusters") << "\n\n**Printing SimClusters information **";
-  for (auto i : sorted_simcl_idx) {
+  for (size_t i = 0; i < simclusters.size(); ++i) {
     auto const& simcl = simclusters[i];
     LogVerbatim("CaloParticleDebuggerSimClusters")
         << "\n\n"
-        << idx++ << " |Eta|: " << std::abs(simcl.momentum().eta()) << "\tType: " << simcl.pdgId()
-        << "\tEnergy: " << simcl.energy() << "\tKey: " << i;  // << simcl ;
+        << i << "\tType: " << simcl.pdgId() << "\tEnergy: " << simcl.energy() << "\tKey: " << i;  // << simcl ;
     auto const& simtrack = simcl.g4Tracks()[0];
-    LogVerbatim("CaloParticleDebuggerSimClusters") << "  Crossed  Boundary: " << simtrack.crossedBoundary()
-                                                   << "  Position Boundary: " << simtrack.getPositionAtBoundary()
-                                                   << "  Momentum Boundary: " << simtrack.getMomentumAtBoundary();
+    LogVerbatim("CaloParticleDebuggerSimClusters") << "\n  Primary GenParticleID: " << simtrack.getPrimaryID()
+                                                   << "\n  Crossed  Boundary:     " << simtrack.crossedBoundary()
+                                                   << "\n  Position Boundary:     " << simtrack.getPositionAtBoundary()
+                                                   << "\n  Momentum Boundary:     " << simtrack.getMomentumAtBoundary();
+    if (simClusters_in_CaloParticles.find(simcl.g4Tracks()[0].trackId()) == simClusters_in_CaloParticles.end()) {
+      LogVerbatim("CaloParticleDebuggerSimClusters") << "  Orphan SimCluster: " << simtrack.trackId();
+    }
     double total_sim_energy = 0.;
     LogVerbatim("CaloParticleDebuggerSimClusters") << "--> Overall simclusters's size: " << simcl.numberOfRecHits();
     for (auto const& cl : simcl.hits_and_fractions()) {
@@ -309,6 +285,8 @@ void CaloParticleDebugger::fillSimHits(std::map<int, float>& detIdToTotalSimEner
   hgtopo[1] = &(fhgeom->topology());
   if (bhgeomnew)
     hgtopo[2] = &(bhgeomnew->topology());
+  else
+    hgtopo[2] = nullptr;
 
   for (unsigned i = 0; i < 3; ++i) {
     if (hgtopo[i])
@@ -361,6 +339,7 @@ void CaloParticleDebugger::fillDescriptions(edm::ConfigurationDescriptions& desc
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("simTracks", edm::InputTag("g4SimHits"));
   desc.add<edm::InputTag>("genParticles", edm::InputTag("genParticles"));
+  desc.add<edm::InputTag>("genBarcodes", edm::InputTag("genParticles"));
   desc.add<edm::InputTag>("simVertices", edm::InputTag("g4SimHits"));
   desc.add<edm::InputTag>("trackingParticles", edm::InputTag("mix", "MergedTrackTruth"));
   desc.add<edm::InputTag>("caloParticles", edm::InputTag("mix", "MergedCaloTruth"));

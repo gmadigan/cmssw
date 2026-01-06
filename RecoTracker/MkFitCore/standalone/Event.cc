@@ -5,10 +5,6 @@
 //#define DEBUG
 #include "RecoTracker/MkFitCore/src/Debug.h"
 
-#ifdef TBB
-#include "oneapi/tbb/parallel_for.h"
-#endif
-
 #include <memory>
 
 namespace {
@@ -333,28 +329,44 @@ namespace mkfit {
     }
 #endif
 #ifdef DUMP_LAYER_HITS
+    // clang-format off
     printf("Read %i layers\n", nl);
     int total_hits = 0;
+    float min_delta = 100, max_delta = -100;
     for (int il = 0; il < nl; il++) {
       if (layerHits_[il].empty())
         continue;
 
-      printf("Read %i hits in layer %i\n", (int)layerHits_[il].size(), il);
+      const LayerInfo &linfo = Config::TrkInfo[il];
+      printf("Read %i hits in layer %i, is_brl=%d is_pix=%d\n",
+             (int)layerHits_[il].size(), il, linfo.is_barrel(), linfo.is_pixel());
       total_hits += layerHits_[il].size();
       for (int ih = 0; ih < (int)layerHits_[il].size(); ih++) {
         const Hit &hit = layerHits_[il][ih];
-        printf("  mcHitID=%5d r=%10g x=%10g y=%10g z=%10g  sx=%10.4g sy=%10.4e sz=%10.4e\n",
-               hit.mcHitID(),
-               hit.r(),
-               hit.x(),
-               hit.y(),
-               hit.z(),
-               std::sqrt(hit.exx()),
-               std::sqrt(hit.eyy()),
-               std::sqrt(hit.ezz()));
+        unsigned int mid = hit.detIDinLayer();
+        const ModuleInfo &mi = linfo.module_info(mid);
+
+        if ( ! linfo.is_pixel() && ! linfo.is_barrel()) {
+          float delta = mi.half_length - std::sqrt(3)*std::sqrt(hit.exx() + hit.eyy());
+          min_delta = std::min(min_delta, delta);
+          max_delta = std::max(max_delta, delta);
+        }
+        // continue;
+
+        printf("  mcHitID=%-5d r=%7g x=%8g y=%8g z=%8g"
+               "  sx=%10.4g sy=%10.4e sz=%10.4e sxy=%10.4e, mhl=%10.4e, delta=%10.4e"
+               "  chg_pcm=%u (%u - %u)\n",
+               hit.mcHitID(), hit.r(), hit.x(), hit.y(), hit.z(),
+               std::sqrt(hit.exx()), std::sqrt(hit.eyy()), std::sqrt(hit.ezz()),
+               std::sqrt(hit.exx() + hit.eyy()),
+               mi.half_length,
+               mi.half_length - std::sqrt(3)*std::sqrt(hit.exx() + hit.eyy()),
+               hit.chargePerCM(), hit.minChargePerCM(), hit.maxChargePerCM());
       }
     }
-    printf("Total hits in all layers = %d\n", total_hits);
+    printf("Total hits in all layers = %d; endcap strips: min_delta=%.5f  max_delta=%.5f\n",
+           total_hits, min_delta, max_delta);
+    // clang-format on
 #endif
 #ifdef DUMP_REC_TRACKS
     printf("Read %i rectracks\n", nert);
@@ -391,10 +403,6 @@ namespace mkfit {
 
     if (data_file.hasBeamSpot()) {
       fread(&beamSpot_, sizeof(BeamSpot), 1, fp);
-    }
-
-    if (Config::kludgeCmsHitErrors) {
-      kludge_cms_hit_errors();
     }
 
     if (!Config::silent)
@@ -456,41 +464,6 @@ namespace mkfit {
   void Event::setInputFromCMSSW(std::vector<HitVec> hits, TrackVec seeds) {
     layerHits_ = std::move(hits);
     seedTracks_ = std::move(seeds);
-  }
-
-  //------------------------------------------------------------------------------
-
-  void Event::kludge_cms_hit_errors() {
-    // Enforce Vxy on all layers, Vz on pixb only.
-
-    const float Exy = 15 * 1e-4, Vxy = Exy * Exy;
-    const float Ez = 30 * 1e-4, Vz = Ez * Ez;
-
-    int nl = layerHits_.size();
-
-    int cnt = 0;
-
-    for (int il = 0; il < nl; il++) {
-      if (layerHits_[il].empty())
-        continue;
-
-      for (Hit &h : layerHits_[il]) {
-        SVector6 &c = h.error_nc();
-
-        float vxy = c[0] + c[2];
-        if (vxy < Vxy) {
-          c[0] *= Vxy / vxy;
-          c[2] *= Vxy / vxy;
-          ++cnt;
-        }
-        if (il < 4 && c[5] < Vz) {
-          c[5] = Vz;
-          ++cnt;
-        }
-      }
-    }
-
-    printf("Event::kludge_cms_hit_errors processed %d layers, kludged %d entries.\n", nl, cnt);
   }
 
   //------------------------------------------------------------------------------
@@ -843,6 +816,64 @@ namespace mkfit {
         layer_masks[l][i] = ((iter_mask ^ hitmasks) & iter_mask) == 0;
       }
     }
+  }
+
+  //==============================================================================
+  // Handling of current seed vectors and MC label reconstruction from hit data
+  //==============================================================================
+
+  void Event::setCurrentSeedTracks(const TrackVec &seeds) {
+    currentSeedTracks_ = &seeds;
+    currentSeedSimFromHits_.clear();
+  }
+
+  const Track &Event::currentSeed(int i) const { return (*currentSeedTracks_)[i]; }
+
+  Event::SimLabelFromHits Event::simLabelForCurrentSeed(int i) const {
+    assert(currentSeedTracks_ != nullptr);
+
+    if (currentSeedSimFromHits_.empty()) {
+      currentSeedSimFromHits_.resize(currentSeedTracks_->size());
+
+      for (int si = 0; si < (int)currentSeedTracks_->size(); ++si) {
+        const Track &s = currentSeed(si);
+        // printf("%3d (%d): [", si, s.label());
+        std::map<int, int> lab_cnt;
+        for (int hi = 0; hi < s.nTotalHits(); ++hi) {
+          auto hot = s.getHitOnTrack(hi);
+          // printf(" %d", hot.index);
+          if (hot.index < 0)
+            continue;
+          const Hit &h = layerHits_[hot.layer][hot.index];
+          int hl = simHitsInfo_[h.mcHitID()].mcTrackID_;
+          // printf(" (%d)", hl);
+          if (hl >= 0)
+            ++lab_cnt[hl];
+        }
+        int max_c = -1, max_l = -1;
+        for (auto &x : lab_cnt) {
+          if (x.second > max_c) {
+            max_l = x.first;
+            max_c = x.second;
+          } else if (x.second == max_c) {
+            max_l = -1;
+          }
+        }
+        if (max_c < 0) {
+          max_c = 0;
+          max_l = -1;
+        }
+        // printf(" ] -> %d %d => %d\n", s.nTotalHits(), max_c, max_l);
+        currentSeedSimFromHits_[si] = {s.nTotalHits(), max_c, max_l};
+      }
+    }
+
+    return currentSeedSimFromHits_[i];
+  }
+
+  void Event::resetCurrentSeedTracks() {
+    currentSeedTracks_ = nullptr;
+    currentSeedSimFromHits_.clear();
   }
 
   //==============================================================================

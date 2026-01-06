@@ -30,7 +30,7 @@ namespace edmtest {
     void registerProducts() final;
 
   private:
-    ItemType getNextItemType() final;
+    ItemTypeInfo getNextItemType() final;
     std::shared_ptr<RunAuxiliary> readRunAuxiliary_() final;
     std::shared_ptr<LuminosityBlockAuxiliary> readLuminosityBlockAuxiliary_() final;
     std::shared_ptr<FileBlock> readFile_() final;
@@ -38,10 +38,9 @@ namespace edmtest {
     void readEvent_(EventPrincipal& eventPrincipal) final;
 
     int stage_;
-    ParameterSet const dummyPSet_;
-    BranchDescription thingDesc_;
-    BranchDescription thingWithMergeDesc_;
-    BranchDescription thingWithEqualDesc_;
+    ProductDescription thingDesc_;
+    ProductDescription thingWithMergeDesc_;
+    ProductDescription thingWithEqualDesc_;
     ProcessHistoryID historyID_;
   };
 }  // namespace edmtest
@@ -51,49 +50,21 @@ using namespace edmtest;
 PutOrMergeTestSource::PutOrMergeTestSource(ParameterSet const& iPS, InputSourceDescription const& iISD)
     : InputSource(iPS, iISD),
       stage_(0),
-      dummyPSet_([]() {
-        ParameterSet dummy;
-        dummy.registerIt();
-        return dummy;
-      }()),
-      thingDesc_(InRun,
-                 "thingWithMergeProducer",
-                 "PROD",
-                 "edmtest::Thing",
-                 "edmtestThing",
-                 "endRun",
-                 "PutOrMergeTestSource",
-                 dummyPSet_.id(),
-                 edm::TypeWithDict(typeid(edmtest::Thing)),
-                 false,
-                 true),
-      thingWithMergeDesc_(InRun,
-                          "thingWithMergeProducer",
-                          "PROD",
-                          "edmtest::ThingWithMerge",
-                          "edmtestThingWithMerge",
-                          "endRun",
-                          "PutOrMergeTestSource",
-                          dummyPSet_.id(),
-                          edm::TypeWithDict(typeid(edmtest::ThingWithMerge)),
-                          false,
-                          true),
+      thingDesc_(InRun, "thingWithMergeProducer", "PROD", "endRun", edm::TypeID(typeid(edmtest::Thing)), false, true),
+      thingWithMergeDesc_(
+          InRun, "thingWithMergeProducer", "PROD", "endRun", edm::TypeID(typeid(edmtest::ThingWithMerge)), false, true),
       thingWithEqualDesc_(InRun,
                           "thingWithMergeProducer",
                           "PROD",
-                          "edmtest::ThingWithIsEqual",
-                          "edmtestThingWithIsEqual",
                           "endRun",
-                          "PutOrMergeTestSource",
-                          dummyPSet_.id(),
-                          edm::TypeWithDict(typeid(edmtest::ThingWithIsEqual)),
+                          edm::TypeID(typeid(edmtest::ThingWithIsEqual)),
                           false,
                           true) {
   edm::ParameterSet dummyPset;
   dummyPset.registerIt();
 
   ProcessHistory history;
-  history.emplace_back("PROD", dummyPset.id(), "RELVERSION", "PASSID");
+  history.emplace_back("PROD", dummyPset.id(), "RELVERSION", HardwareResourcesDescription());
   processHistoryRegistry().registerProcessHistory(history);
   historyID_ = history.id();
 }
@@ -109,21 +80,21 @@ void PutOrMergeTestSource::registerProducts() {
   productRegistryUpdate().copyProduct(thingWithEqualDesc_);
 }
 
-InputSource::ItemType PutOrMergeTestSource::getNextItemType() {
+InputSource::ItemTypeInfo PutOrMergeTestSource::getNextItemType() {
   switch (stage_) {
     case 0: {
-      return IsFile;
+      return ItemType::IsFile;
     }
     case 1: {
-      return IsRun;
+      return ItemType::IsRun;
     }
     case 2: {
-      return IsRun;
+      return ItemType::IsRun;
     }
     default:
-      return IsStop;
+      return ItemType::IsStop;
   }
-  return IsInvalid;
+  return ItemType::IsInvalid;
 }
 
 std::shared_ptr<RunAuxiliary> PutOrMergeTestSource::readRunAuxiliary_() {

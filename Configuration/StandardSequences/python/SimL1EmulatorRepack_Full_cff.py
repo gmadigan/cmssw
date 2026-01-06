@@ -1,4 +1,3 @@
-from __future__ import print_function
 import FWCore.ParameterSet.Config as cms
 
 ## L1REPACK Full : Re-Emulate all of L1 and repack into RAW
@@ -71,10 +70,6 @@ import EventFilter.HcalRawToDigi.HcalRawToDigi_cfi
 unpackHcal = EventFilter.HcalRawToDigi.HcalRawToDigi_cfi.hcalDigis.clone(
     InputLabel = cms.InputTag( 'rawDataCollector', processName=cms.InputTag.skipCurrentProcess()))
 
-import EventFilter.L1TXRawToDigi.caloLayer1Stage2Digis_cfi
-unpackLayer1 = EventFilter.L1TXRawToDigi.caloLayer1Stage2Digis_cfi.l1tCaloLayer1Digis.clone(
-    fedRawDataLabel = cms.InputTag( 'rawDataCollector', processName=cms.InputTag.skipCurrentProcess()))
-
 # Second, Re-Emulate the entire L1T
 
 from SimCalorimetry.HcalTrigPrimProducers.hcaltpdigi_cff import *
@@ -94,8 +89,10 @@ simCscTriggerPrimitiveDigis.CSCComparatorDigiProducer = 'unpackCSC:MuonCSCCompar
 simCscTriggerPrimitiveDigis.CSCWireDigiProducer       = 'unpackCSC:MuonCSCWireDigi'
 
 simTwinMuxDigis.RPC_Source         = 'unpackRPCTwinMux'
-simTwinMuxDigis.DTDigi_Source      = "unpackTwinMux:PhIn"
-simTwinMuxDigis.DTThetaDigi_Source = "unpackTwinMux:ThIn"
+#simTwinMuxDigis.DTDigi_Source      = "unpackTwinMux:PhIn"
+#simTwinMuxDigis.DTThetaDigi_Source = "unpackTwinMux:ThIn" #technically correct, but L1 emulation does not seem to favor this?
+simTwinMuxDigis.DTDigi_Source = 'simDtTriggerPrimitiveDigis'
+simTwinMuxDigis.DTThetaDigi_Source = 'simDtTriggerPrimitiveDigis'
 
 (stage2L1Trigger & run3_GEM).toModify(simMuonGEMPadDigis,
     InputCollection = 'unpackGEM'
@@ -109,8 +106,13 @@ for b in cutlist:
 # -----------------------------------------------------------
 
 # BMTF
-simBmtfDigis.DTDigi_Source       = "simTwinMuxDigis"
+#simBmtfDigis.DTDigi_Source =     = "simTwinMuxDigis" #used previously, but removed in favor of rem-emul favored unpacked inputs
+simBmtfDigis.DTDigi_Source       = "unpackBmtf"
 simBmtfDigis.DTDigi_Theta_Source = "unpackBmtf"
+
+# kBMTF
+simKBmtfStubs.srcPhi = 'unpackBmtf'
+simKBmtfStubs.srcTheta = 'unpackBmtf'
 
 # OMTF
 simOmtfDigis.srcRPC              = 'unpackRPC'
@@ -127,10 +129,17 @@ stage2L1Trigger_2017.toModify(simOmtfDigis,
 # EMTF
 simEmtfDigis.CSCInput            = "unpackEmtf"
 simEmtfDigis.RPCInput            = 'unpackRPC'
+simEmtfDigis.CPPFInput           = cms.InputTag('unpackEmtf')
+simEmtfDigis.GEMEnable           = cms.bool(False)
+simEmtfDigis.GEMInput            = cms.InputTag('unpackGEM')
+simEmtfDigis.CPPFEnable          = cms.bool(True)
 
+# Calo Layer-1
 simCaloStage2Layer1Digis.ecalToken = 'unpackEcal:EcalTriggerPrimitives'
-simCaloStage2Layer1Digis.hcalToken = 'unpackLayer1'
+simCaloStage2Layer1Digis.hcalToken = 'unpackHcal'
 
+# ZDC EtSums
+l1tZDCEtSums.hcalTPDigis = 'unpackHcal'
 
 ## GT
 stage2L1Trigger_2017.toModify(simGtExtFakeStage2Digis,
@@ -160,7 +169,6 @@ rawDataCollector = EventFilter.RawDataCollector.rawDataCollectorByLabel_cfi.rawD
 
 SimL1EmulatorTask = cms.Task()
 stage2L1Trigger.toReplaceWith(SimL1EmulatorTask, cms.Task(unpackEcal,unpackHcal,unpackCSC,unpackDT,unpackRPC,unpackRPCTwinMux,unpackTwinMux,unpackOmtf,unpackEmtf,unpackCsctf,unpackBmtf
-                                                          ,unpackLayer1
                                                           ,unpackTcds
                                                           ,SimL1EmulatorCoreTask,packCaloStage2
                                                           ,packGmtStage2,packGtStage2,rawDataCollector))

@@ -122,9 +122,9 @@ namespace {
       std::shared_ptr<SiStripLorentzAngle> last_payload = fetchPayload(std::get<1>(lastiov));
       std::shared_ptr<SiStripLorentzAngle> first_payload = fetchPayload(std::get<1>(firstiov));
 
-      SiStripLorentzAngleContainer *l_objContainer = new SiStripLorentzAngleContainer(last_payload, lastiov, tagname1);
+      SiStripLorentzAngleContainer *l_objContainer = new SiStripLorentzAngleContainer(last_payload, lastiov, tagname2);
       SiStripLorentzAngleContainer *f_objContainer =
-          new SiStripLorentzAngleContainer(first_payload, firstiov, tagname2);
+          new SiStripLorentzAngleContainer(first_payload, firstiov, tagname1);
 
       l_objContainer->compare(f_objContainer);
 
@@ -162,7 +162,7 @@ namespace {
             fillWithValue(element.second);
           }
         }  // payload
-      }    // iovs
+      }  // iovs
       return true;
     }  // fill
   };
@@ -209,9 +209,10 @@ namespace {
   /************************************************
     SiStripTkMaps of SiStrip Lorentz Angle
   *************************************************/
-  class SiStripLorentzAngleTkMap : public PlotImage<SiStripLorentzAngle, SINGLE_IOV> {
+  class SiStripLorentzAngleTH2PolyTkMap : public PlotImage<SiStripLorentzAngle, SINGLE_IOV> {
   public:
-    SiStripLorentzAngleTkMap() : PlotImage<SiStripLorentzAngle, SINGLE_IOV>("Tracker Map SiStrip Lorentz Angle") {}
+    SiStripLorentzAngleTH2PolyTkMap()
+        : PlotImage<SiStripLorentzAngle, SINGLE_IOV>("Tracker Map SiStrip Lorentz Angle") {}
 
     bool fill() override {
       //SiStripPI::setPaletteStyle(SiStripPI::DEFAULT);
@@ -547,7 +548,7 @@ PAYLOAD_INSPECTOR_MODULE(SiStripLorentzAngle) {
   PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngleTest);
   PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngleByPartition);
   PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngleValue);
-  PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngleTkMap);
+  PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngleTH2PolyTkMap);
   PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngle_TrackerMap);
   PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngleByRegion);
   PAYLOAD_INSPECTOR_CLASS(SiStripLorentzAngleCompareByRegion);

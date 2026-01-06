@@ -34,18 +34,6 @@ L1GtVhdlTemplateFile::L1GtVhdlTemplateFile(const std::string &filename) {
     std::cout << "Error while opening file: " << filename << std::endl;
 }
 
-//copy constructor
-L1GtVhdlTemplateFile::L1GtVhdlTemplateFile(const L1GtVhdlTemplateFile &rhs) {
-  lines_ = rhs.lines_;
-  intern_ = rhs.intern_;
-  parameterMap_ = rhs.parameterMap_;
-}
-
-// destructor
-L1GtVhdlTemplateFile::~L1GtVhdlTemplateFile() {
-  // empty
-}
-
 const bool L1GtVhdlTemplateFile::findAndReplaceString(std::string &paramString,
                                                       const std::string &searchString,
                                                       const std::string &replaceString) {
@@ -132,7 +120,7 @@ bool L1GtVhdlTemplateFile::open(const std::string &fileName, bool internal) {
     //remove empty lines
     iter = lines_.begin();
     while (iter != lines_.end()) {
-      if ((*iter).empty() || (*iter).length() == 0 || (*iter) == "    ")
+      if ((*iter).empty() || (*iter).empty() || (*iter) == "    ")
         lines_.erase(iter);
       else
         iter++;
@@ -305,7 +293,7 @@ bool L1GtVhdlTemplateFile::removeEmptyLines() {
   std::vector<std::string>::iterator iter = lines_.begin();
 
   while (iter != lines_.end()) {
-    if ((*iter).empty() || (*iter).length() == 0 || (*iter) == "    ")
+    if ((*iter).empty() || (*iter).empty() || (*iter) == "    ")
       lines_.erase(iter);
     else
       iter++;

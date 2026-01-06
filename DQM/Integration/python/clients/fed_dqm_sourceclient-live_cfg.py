@@ -34,8 +34,8 @@ else:
 process.dqmEnv.subSystemFolder = 'FED'
 process.dqmSaver.tag = 'FED'
 process.dqmSaver.runNumber = options.runNumber
-process.dqmSaverPB.tag = 'FED'
-process.dqmSaverPB.runNumber = options.runNumber
+# process.dqmSaverPB.tag = 'FED'
+# process.dqmSaverPB.runNumber = options.runNumber
 
 # Subsystem sequences
 
@@ -49,7 +49,7 @@ process.l1tStage2Fed.FEDDirName = cms.untracked.string(path)
 # Pixel sequence:
 process.load('Configuration.StandardSequences.MagneticField_cff')
 process.load('EventFilter.SiPixelRawToDigi.SiPixelRawToDigi_cfi')
-process.siPixelDigis.cpu.IncludeErrors = True
+process.siPixelDigis.IncludeErrors = True
 process.load('DQM.SiPixelMonitorRawData.SiPixelMonitorHLT_cfi')
 process.SiPixelHLTSource.saveFile = False
 process.SiPixelHLTSource.slowDown = False
@@ -95,26 +95,28 @@ process.cscDQMEvF.EventProcessor.FOLDER_EMU = path
 # Setting raw data collection label for all subsytem modules, depending on run type:
 if (process.runType.getRunType() == process.runType.hi_run):
     process.l1tStage2Fed.rawTag = 'rawDataRepacker'
-    process.siPixelDigis.cpu.InputLabel = 'rawDataRepacker'
+    process.siPixelDigis.InputLabel = 'rawDataRepacker'
     process.SiPixelHLTSource.RawInput = 'rawDataRepacker'
     process.siStripFEDCheck.RawDataTag = 'rawDataRepacker'
     process.esRawToDigi.sourceTag = 'rawDataRepacker'
     process.ecalPreshowerFEDIntegrityTask.FEDRawDataCollection = 'rawDataRepacker'
     process.ecalDigis.InputLabel = 'rawDataRepacker'
     process.ecalFEDMonitor.FEDRawDataCollection = 'rawDataRepacker'
+    process.hcalFEDIntegrityTask.tagFEDs = 'rawDataRepacker'
     process.hcalDigis.InputLabel = 'rawDataRepacker'
     process.dtunpacker.inputLabel = 'rawDataRepacker'
     process.rpcunpacker.InputLabel = 'rawDataRepacker'
     process.cscDQMEvF.InputObjects = 'rawDataRepacker'
 else:
     process.l1tStage2Fed.rawTag = 'rawDataCollector'
-    process.siPixelDigis.cpu.InputLabel = 'rawDataCollector'
+    process.siPixelDigis.InputLabel = 'rawDataCollector'
     process.SiPixelHLTSource.RawInput = 'rawDataCollector'
     process.siStripFEDCheck.RawDataTag = 'rawDataCollector'
     process.esRawToDigi.sourceTag = 'rawDataCollector'
     process.ecalPreshowerFEDIntegrityTask.FEDRawDataCollection = 'rawDataCollector'
     process.ecalDigis.InputLabel = 'rawDataCollector'
     process.ecalFEDMonitor.FEDRawDataCollection = 'rawDataCollector'
+    process.hcalFEDIntegrityTask.tagFEDs = 'rawDataCollector'
     process.hcalDigis.InputLabel = 'rawDataCollector'
     process.dtunpacker.inputLabel = 'rawDataCollector'
     process.rpcunpacker.InputLabel = 'rawDataCollector'
@@ -151,7 +153,7 @@ process.FEDModulesPath = cms.Path(
 process.DQMmodulesPath = cms.Path(
                                     process.dqmEnv
                                   + process.dqmSaver
-                                  + process.dqmSaverPB
+                                  #+ process.dqmSaverPB
                                  )
 
 process.schedule = cms.Schedule(
@@ -161,5 +163,6 @@ process.schedule = cms.Schedule(
 
 # Finaly: DQM process customizations
 from DQM.Integration.config.online_customizations_cfi import *
-print("Final Source settings:", process.source)
 process = customise(process)
+print("Global Tag used:", process.GlobalTag.globaltag.value())
+print("Final Source settings:", process.source)

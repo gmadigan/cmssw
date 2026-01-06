@@ -3,15 +3,20 @@
 #include "SimG4Core/Application/interface/SimRunInterface.h"
 #include "SimG4Core/Application/interface/RunAction.h"
 #include "SimG4Core/Application/interface/EventAction.h"
+#include "SimG4Core/Application/interface/Phase2EventAction.h"
 #include "SimG4Core/Application/interface/StackingAction.h"
+#include "SimG4Core/Application/interface/Phase2StackingAction.h"
 #include "SimG4Core/Application/interface/TrackingAction.h"
+#include "SimG4Core/Application/interface/Phase2TrackingAction.h"
 #include "SimG4Core/Application/interface/SteppingAction.h"
 #include "SimG4Core/Application/interface/Phase2SteppingAction.h"
 #include "SimG4Core/Application/interface/CMSSimEventManager.h"
 #include "SimG4Core/Application/interface/CustomUIsessionThreadPrefix.h"
 #include "SimG4Core/Application/interface/CustomUIsessionToFile.h"
 #include "SimG4Core/Application/interface/ExceptionHandler.h"
+#include "SimG4Core/Application/interface/CMSGDMLWriteStructure.h"
 
+#include "SimG4Core/Physics/interface/CMSG4TrackInterface.h"
 #include "SimG4Core/Geometry/interface/CustomUIsession.h"
 
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
@@ -27,6 +32,7 @@
 #include "SimG4Core/Notification/interface/BeginOfJob.h"
 #include "SimG4Core/Notification/interface/CMSSteppingVerbose.h"
 #include "SimG4Core/Notification/interface/SimTrackManager.h"
+#include "SimG4Core/Notification/interface/CurrentG4Track.h"
 #include "SimG4Core/Watcher/interface/SimWatcherFactory.h"
 
 #include "SimG4Core/Geometry/interface/DDDWorld.h"
@@ -34,9 +40,12 @@
 #include "SimG4Core/MagneticField/interface/CMSFieldManager.h"
 
 #include "SimDataFormats/GeneratorProducts/interface/HepMCProduct.h"
+#include "SimDataFormats/GeneratorProducts/interface/HepMC3Product.h"
 #include "DataFormats/GeometryVector/interface/GlobalPoint.h"
+#include "HepMC3/Print.h"
 
 #include "SimG4Core/Physics/interface/PhysicsList.h"
+#include "SimG4Core/Physics/interface/CMSG4TrackInterface.h"
 
 #include "SimG4Core/SensitiveDetector/interface/AttachSD.h"
 #include "SimG4Core/SensitiveDetector/interface/SensitiveTkDetector.h"
@@ -47,27 +56,31 @@
 #include "G4Timer.hh"
 #include "G4Event.hh"
 #include "G4Run.hh"
-#include "G4SystemOfUnits.hh"
+#include <CLHEP/Units/SystemOfUnits.h>
 #include "G4Threading.hh"
 #include "G4UImanager.hh"
 #include "G4WorkerThread.hh"
 #include "G4WorkerRunManagerKernel.hh"
 #include "G4StateManager.hh"
 #include "G4TransportationManager.hh"
+#include "G4LossTableManager.hh"
+#include "G4PhysListUtil.hh"
 #include "G4Field.hh"
 #include "G4FieldManager.hh"
 #include "G4ScoringManager.hh"
 #include "G4UserSteppingAction.hh"
+#include "G4GDMLParser.hh"
+#include "G4Threading.hh"
 
 #include <atomic>
 #include <memory>
-
 #include <thread>
 #include <sstream>
 #include <vector>
 
 static std::once_flag applyOnce;
 static std::once_flag applyOnceEnd;
+static std::once_flag applyOnceGDML;
 
 // from https://hypernews.cern.ch/HyperNews/CMS/get/edmFramework/3302/2.html
 namespace {
@@ -145,32 +158,56 @@ struct RunManagerMTWorker::TLSData {
 // some reason, it is better to leak than cause a crash.
 // thread_local RunManagerMTWorker::TLSData* RunManagerMTWorker::m_tls{nullptr};
 
-RunManagerMTWorker::RunManagerMTWorker(const edm::ParameterSet& iConfig, edm::ConsumesCollector&& iC)
-    : m_generator(iConfig.getParameter<edm::ParameterSet>("Generator")),
+RunManagerMTWorker::RunManagerMTWorker(const edm::ParameterSet& p, edm::ConsumesCollector&& iC)
+    : m_generator(p.getParameter<edm::ParameterSet>("Generator")),
+      m_generator3(p.getParameter<edm::ParameterSet>("Generator")),
       m_InToken(iC.consumes<edm::HepMCProduct>(
-          iConfig.getParameter<edm::ParameterSet>("Generator").getParameter<edm::InputTag>("HepMCProductLabel"))),
-      m_theLHCTlinkToken(
-          iC.consumes<edm::LHCTransportLinkContainer>(iConfig.getParameter<edm::InputTag>("theLHCTlinkTag"))),
-      m_nonBeam(iConfig.getParameter<bool>("NonBeamEvent")),
-      m_UseG4EventManager(iConfig.getParameter<bool>("UseG4EventManager")),
-      m_pUseMagneticField(iConfig.getParameter<bool>("UseMagneticField")),
-      m_LHCTransport(iConfig.getParameter<bool>("LHCTransport")),
-      m_thread_index{get_new_thread_index()},
-      m_pField(iConfig.getParameter<edm::ParameterSet>("MagneticField")),
-      m_pRunAction(iConfig.getParameter<edm::ParameterSet>("RunAction")),
-      m_pEventAction(iConfig.getParameter<edm::ParameterSet>("EventAction")),
-      m_pStackingAction(iConfig.getParameter<edm::ParameterSet>("StackingAction")),
-      m_pTrackingAction(iConfig.getParameter<edm::ParameterSet>("TrackingAction")),
-      m_pSteppingAction(iConfig.getParameter<edm::ParameterSet>("SteppingAction")),
-      m_pCustomUIsession(iConfig.getUntrackedParameter<edm::ParameterSet>("CustomUIsession")),
-      m_G4CommandsEndRun(iConfig.getParameter<std::vector<std::string>>("G4CommandsEndRun")),
-      m_p(iConfig) {
-  int thisID = getThreadIndex();
-  edm::LogVerbatim("SimG4CoreApplication") << "RunManagerMTWorker for the thread " << thisID;
+          p.getParameter<edm::ParameterSet>("Generator").getParameter<edm::InputTag>("HepMCProductLabel"))),
+      m_InToken3(iC.consumes<edm::HepMC3Product>(
+          p.getParameter<edm::ParameterSet>("Generator").getParameter<edm::InputTag>("HepMCProductLabel"))),
+      m_theLHCTlinkToken(iC.consumes<edm::LHCTransportLinkContainer>(p.getParameter<edm::InputTag>("theLHCTlinkTag"))),
+      m_nonBeam(p.getParameter<bool>("NonBeamEvent")),
+      m_UseG4EventManager(p.getParameter<bool>("UseG4EventManager")),
+      m_pUseMagneticField(p.getParameter<bool>("UseMagneticField")),
+      m_LHCTransport(p.getParameter<bool>("LHCTransport")),
+      m_thread_index{(get_new_thread_index())},
+      m_pField(p.getParameter<edm::ParameterSet>("MagneticField")),
+      m_pRunAction(p.getParameter<edm::ParameterSet>("RunAction")),
+      m_pEventAction(p.getParameter<edm::ParameterSet>("EventAction")),
+      m_pStackingAction(p.getParameter<edm::ParameterSet>("StackingAction")),
+      m_pTrackingAction(p.getParameter<edm::ParameterSet>("TrackingAction")),
+      m_pSteppingAction(p.getParameter<edm::ParameterSet>("SteppingAction")),
+      m_G4Commands(p.getParameter<std::vector<std::string>>("G4Commands")),
+      m_G4CommandsEndRun(p.getParameter<std::vector<std::string>>("G4CommandsEndRun")),
+      m_p(p) {
+  int id = getThreadIndex();
+  if (id + 1 > CurrentG4Track::numberOfWorkers()) {
+    CurrentG4Track::setNumberOfWorkers(id + 1);
+  }
+  edm::LogVerbatim("SimG4CoreApplication") << "RunManagerMTWorker for the thread " << id;
+
+  // Initialize per-thread output
+  CMSG4TrackInterface::instance()->setThreadID(id);
+  G4Threading::G4SetThreadId(id);
+  G4UImanager::GetUIpointer()->SetUpForAThread(id);
+  auto iPset = p.getUntrackedParameter<edm::ParameterSet>("CustomUIsession");
+  const std::string& uitype = iPset.getUntrackedParameter<std::string>("Type");
+  if (uitype == "MessageLogger") {
+    m_UIsession = new CustomUIsession();
+  } else if (uitype == "MessageLoggerThreadPrefix") {
+    m_UIsession = new CustomUIsessionThreadPrefix(iPset.getUntrackedParameter<std::string>("ThreadPrefix"), id);
+  } else if (uitype == "FilePerThread") {
+    m_UIsession = new CustomUIsessionToFile(iPset.getUntrackedParameter<std::string>("ThreadFile"), id);
+  } else {
+    throw cms::Exception("Configuration")
+        << "RunManagerMTWorker::initializeG4: Invalid value of CustomUIsession.Type '" << uitype
+        << "', valid are MessageLogger, MessageLoggerThreadPrefix, FilePerThread";
+  }
+  G4UImanager::GetUIpointer()->SetCoutDestination(m_UIsession);
 
   // sensitive detectors
-  std::vector<std::string> onlySDs = iConfig.getParameter<std::vector<std::string>>("OnlySDs");
-  m_sdMakers = sim::sensitiveDetectorMakers(m_p, iC, onlySDs);
+  std::vector<std::string> onlySDs = p.getParameter<std::vector<std::string>>("OnlySDs");
+  m_sdMakers = sim::sensitiveDetectorMakers(p, iC, onlySDs);
 
   // TLS and watchers
   initializeTLS();
@@ -185,13 +222,14 @@ RunManagerMTWorker::RunManagerMTWorker(const edm::ParameterSet& iConfig, edm::Co
   if (m_pUseMagneticField) {
     m_MagField = iC.esConsumes<MagneticField, IdealMagneticFieldRecord, edm::Transition::BeginRun>();
   }
-  edm::LogVerbatim("SimG4CoreApplication") << "RunManagerMTWorker is constructed for the thread " << thisID;
+  edm::LogVerbatim("SimG4CoreApplication") << "RunManagerMTWorker is constructed for the thread " << id;
   unsigned int k = 0;
   for (std::unordered_map<std::string, std::unique_ptr<SensitiveDetectorMakerBase>>::const_iterator itr =
            m_sdMakers.begin();
        itr != m_sdMakers.end();
-       ++itr, ++k)
+       ++itr, ++k) {
     edm::LogVerbatim("SimG4CoreApplication") << "SD[" << k << "] " << itr->first;
+  }
 }
 
 RunManagerMTWorker::~RunManagerMTWorker() {
@@ -259,25 +297,6 @@ void RunManagerMTWorker::initializeG4(RunManagerMT* runManagerMaster, const edm:
   int thisID = getThreadIndex();
   edm::LogVerbatim("SimG4CoreApplication") << "RunManagerMTWorker::initializeG4 in thread " << thisID << " is started";
 
-  // Initialize per-thread output
-  G4Threading::G4SetThreadId(thisID);
-  G4UImanager::GetUIpointer()->SetUpForAThread(thisID);
-  const std::string& uitype = m_pCustomUIsession.getUntrackedParameter<std::string>("Type", "MessageLogger");
-  if (uitype == "MessageLogger") {
-    m_UIsession = new CustomUIsession();
-  } else if (uitype == "MessageLoggerThreadPrefix") {
-    m_UIsession = new CustomUIsessionThreadPrefix(
-        m_pCustomUIsession.getUntrackedParameter<std::string>("ThreadPrefix", ""), thisID);
-  } else if (uitype == "FilePerThread") {
-    m_UIsession =
-        new CustomUIsessionToFile(m_pCustomUIsession.getUntrackedParameter<std::string>("ThreadFile", ""), thisID);
-  } else {
-    throw cms::Exception("Configuration")
-        << "RunManagerMTWorker::initializeG4: Invalid value of CustomUIsession.Type '" << uitype
-        << "', valid are MessageLogger, MessageLoggerThreadPrefix, FilePerThread";
-  }
-  G4UImanager::GetUIpointer()->SetCoutDestination(m_UIsession);
-
   // Initialize worker part of shared resources (geometry, physics)
   G4WorkerThread::BuildGeometryAndPhysicsVector();
 
@@ -298,12 +317,16 @@ void RunManagerMTWorker::initializeG4(RunManagerMT* runManagerMaster, const edm:
   G4TransportationManager* tM = G4TransportationManager::GetTransportationManager();
   tM->SetWorldForTracking(worldPV);
 
+  // flag of Phase2
+  m_isPhase2 = runManagerMaster->isPhase2();
+
   // we need the track manager now
-  m_tls->trackManager = std::make_unique<SimTrackManager>(&m_simEvent);
+  int verbose = m_p.getParameter<int>("EventVerbose");
+  m_tls->trackManager = std::make_unique<SimTrackManager>(&m_simEvent, verbose);
 
   // setup the magnetic field
   if (m_pUseMagneticField) {
-    const GlobalPoint g(0.f, 0.f, 0.f);
+    const GlobalPoint gg(0.f, 0.f, 0.f);
 
     sim::FieldBuilder fieldBuilder(m_pMagField, m_pField);
 
@@ -326,12 +349,30 @@ void RunManagerMTWorker::initializeG4(RunManagerMT* runManagerMaster, const edm:
   auto sensDets = sim::attachSD(
       m_sdMakers, es, runManagerMaster->catalog(), m_p, m_tls->trackManager.get(), *(m_tls->registry.get()));
 
-  m_tls->sensTkDets.swap(sensDets.first);
-  m_tls->sensCaloDets.swap(sensDets.second);
+  m_tls->sensTkDets = sensDets.first;
+  m_tls->sensCaloDets = sensDets.second;
 
   edm::LogVerbatim("SimG4CoreApplication")
       << "RunManagerMTWorker::InitializeG4: Sensitive Detectors are built in thread " << thisID << " found "
       << m_tls->sensTkDets.size() << " Tk type SD, and " << m_tls->sensCaloDets.size() << " Calo type SD";
+
+  // geometry dump
+  G4String writeFile = (G4String)m_p.getUntrackedParameter<std::string>("FileNameGDML");
+  if (!writeFile.empty()) {
+    std::call_once(applyOnceGDML, [this]() { m_dumpGDML = true; });
+    edm::LogVerbatim("SimG4CoreApplication") << "DumpGDML:" << m_dumpGDML;
+    if (m_dumpGDML) {
+      G4int thID = G4Threading::G4GetThreadId();
+      edm::LogVerbatim("SimG4CoreApplication") << "ThreadID=" << thID;
+      G4Threading::G4SetThreadId(-1);
+      G4GDMLParser gdml;
+      gdml.SetRegionExport(true);
+      gdml.SetEnergyCutsExport(true);
+      gdml.SetSDExport(true);
+      gdml.Write(writeFile, worldPV, true);
+      G4Threading::G4SetThreadId(thID);
+    }
+  }
 
   // Enable couple transportation
   bool scorer = m_p.getParameter<bool>("UseCommandBaseScorer");
@@ -342,7 +383,6 @@ void RunManagerMTWorker::initializeG4(RunManagerMT* runManagerMaster, const edm:
 
   // Set the physics list for the worker, share from master
   PhysicsList* physicsList = runManagerMaster->physicsListForWorker();
-  m_isPhase2 = runManagerMaster->isPhase2();
 
   edm::LogVerbatim("SimG4CoreApplication")
       << "RunManagerMTWorker::InitializeG4: start initialisation of PhysicsList for the thread " << thisID;
@@ -370,13 +410,13 @@ void RunManagerMTWorker::initializeG4(RunManagerMT* runManagerMaster, const edm:
   BeginOfJob aBeginOfJob(&es);
   m_tls->registry->beginOfJobSignal_(&aBeginOfJob);
 
-  G4int sv = m_p.getUntrackedParameter<int>("SteppingVerbosity", 0);
-  G4double elim = m_p.getUntrackedParameter<double>("StepVerboseThreshold", 0.1) * CLHEP::GeV;
-  std::vector<int> ve = m_p.getUntrackedParameter<std::vector<int>>("VerboseEvents");
-  std::vector<int> vn = m_p.getUntrackedParameter<std::vector<int>>("VertexNumber");
-  std::vector<int> vt = m_p.getUntrackedParameter<std::vector<int>>("VerboseTracks");
+  G4int sv = m_p.getUntrackedParameter<int>("SteppingVerbosity");
 
   if (sv > 0) {
+    G4double elim = m_p.getUntrackedParameter<double>("StepVerboseThreshold", 0.1) * CLHEP::GeV;
+    std::vector<int> ve = m_p.getUntrackedParameter<std::vector<int>>("VerboseEvents");
+    std::vector<int> vn = m_p.getUntrackedParameter<std::vector<int>>("VertexNumber");
+    std::vector<int> vt = m_p.getUntrackedParameter<std::vector<int>>("VerboseTracks");
     m_sVerbose = std::make_unique<CMSSteppingVerbose>(sv, elim, ve, vn, vt);
   }
   if (!m_UseG4EventManager)
@@ -401,44 +441,60 @@ void RunManagerMTWorker::initializeUserActions() {
   G4EventManager* eventManager = m_tls->kernel->GetEventManager();
   eventManager->SetVerboseLevel(ver);
 
-  auto userEventAction =
-      new EventAction(m_pEventAction, m_tls->runInterface.get(), m_tls->trackManager.get(), m_sVerbose.get());
-  Connect(userEventAction);
-  if (m_UseG4EventManager) {
-    eventManager->SetUserAction(userEventAction);
+  // different event actions for Run2,3 and Phase2
+  G4UserEventAction* userEventAction;
+  if (m_isPhase2) {
+    auto ptr =
+        new Phase2EventAction(m_pEventAction, m_tls->runInterface.get(), m_tls->trackManager.get(), m_sVerbose.get());
+    Connect(ptr);
+    userEventAction = (G4UserEventAction*)ptr;
   } else {
-    m_evtManager->SetUserAction(userEventAction);
+    auto ptr = new EventAction(m_pEventAction, m_tls->runInterface.get(), m_tls->trackManager.get(), m_sVerbose.get());
+    Connect(ptr);
+    userEventAction = (G4UserEventAction*)ptr;
   }
 
-  auto userTrackingAction = new TrackingAction(m_tls->trackManager.get(), m_sVerbose.get(), m_pTrackingAction);
-  Connect(userTrackingAction);
-  if (m_UseG4EventManager) {
-    eventManager->SetUserAction(userTrackingAction);
+  // different tracking actions for Run2,3 and Phase2
+  G4UserTrackingAction* userTrackingAction;
+  if (m_isPhase2) {
+    auto ptr = new Phase2TrackingAction(m_tls->trackManager.get(), m_sVerbose.get(), m_pTrackingAction);
+    Connect(ptr);
+    userTrackingAction = (G4UserTrackingAction*)ptr;
   } else {
-    m_evtManager->SetUserAction(userTrackingAction);
+    auto ptr = new TrackingAction(m_tls->trackManager.get(), m_sVerbose.get(), m_pTrackingAction);
+    Connect(ptr);
+    userTrackingAction = (G4UserTrackingAction*)ptr;
   }
 
   // different stepping actions for Run2,3 and Phase2
   G4UserSteppingAction* userSteppingAction;
+  bool dd4hep = m_p.getParameter<bool>("g4GeometryDD4hepSource");
   if (m_isPhase2) {
-    auto ptr = new Phase2SteppingAction(m_sVerbose.get(), m_pSteppingAction, m_hasWatchers);
+    auto ptr = new Phase2SteppingAction(m_sVerbose.get(), m_pSteppingAction, m_hasWatchers, dd4hep);
     Connect(ptr);
     userSteppingAction = (G4UserSteppingAction*)ptr;
   } else {
-    auto ptr = new SteppingAction(m_sVerbose.get(), m_pSteppingAction, m_hasWatchers);
+    auto ptr = new SteppingAction(m_sVerbose.get(), m_pSteppingAction, m_hasWatchers, dd4hep);
     Connect(ptr);
     userSteppingAction = (G4UserSteppingAction*)ptr;
-  }
-  if (m_UseG4EventManager) {
-    eventManager->SetUserAction(userSteppingAction);
-  } else {
-    m_evtManager->SetUserAction(userSteppingAction);
   }
 
-  auto userStackingAction = new StackingAction(userTrackingAction, m_pStackingAction, m_sVerbose.get());
+  // stacking actions and event manager
+  G4UserStackingAction* userStackingAction;
+  if (m_isPhase2) {
+    userStackingAction = new Phase2StackingAction(m_pStackingAction, m_sVerbose.get());
+  } else {
+    userStackingAction = new StackingAction(m_pStackingAction, m_sVerbose.get());
+  }
   if (m_UseG4EventManager) {
+    eventManager->SetUserAction(userEventAction);
+    eventManager->SetUserAction(userTrackingAction);
+    eventManager->SetUserAction(userSteppingAction);
     eventManager->SetUserAction(userStackingAction);
   } else {
+    m_evtManager->SetUserAction(userEventAction);
+    m_evtManager->SetUserAction(userTrackingAction);
+    m_evtManager->SetUserAction(userSteppingAction);
     m_evtManager->SetUserAction(userStackingAction);
   }
 }
@@ -453,7 +509,17 @@ void RunManagerMTWorker::Connect(EventAction* eventAction) {
   eventAction->m_endOfEventSignal.connect(m_tls->registry->endOfEventSignal_);
 }
 
+void RunManagerMTWorker::Connect(Phase2EventAction* eventAction) {
+  eventAction->m_beginOfEventSignal.connect(m_tls->registry->beginOfEventSignal_);
+  eventAction->m_endOfEventSignal.connect(m_tls->registry->endOfEventSignal_);
+}
+
 void RunManagerMTWorker::Connect(TrackingAction* trackingAction) {
+  trackingAction->m_beginOfTrackSignal.connect(m_tls->registry->beginOfTrackSignal_);
+  trackingAction->m_endOfTrackSignal.connect(m_tls->registry->endOfTrackSignal_);
+}
+
+void RunManagerMTWorker::Connect(Phase2TrackingAction* trackingAction) {
   trackingAction->m_beginOfTrackSignal.connect(m_tls->registry->beginOfTrackSignal_);
   trackingAction->m_endOfTrackSignal.connect(m_tls->registry->endOfTrackSignal_);
 }
@@ -526,14 +592,10 @@ void RunManagerMTWorker::terminateRun() {
 TmpSimEvent* RunManagerMTWorker::produce(const edm::Event& inpevt,
                                          const edm::EventSetup& es,
                                          RunManagerMT& runManagerMaster) {
-  // The initialization and begin/end run is a bit convoluted due to
-  // - Geant4 deals per-thread
-  // - OscarMTProducer deals per-stream
-  // and framework/TBB is free to schedule work in streams to the
-  // threads as it likes.
-  //
   // We have to do the per-thread initialization, and per-thread
   // per-run initialization here by ourselves.
+
+  edm::LogVerbatim("SimG4CoreApplication") << "RunManagerMTWorker::produce: start EventID=" << inpevt.id().event();
 
   assert(m_tls != nullptr and m_tls->threadInitialized);
   // Initialize run
@@ -542,18 +604,20 @@ TmpSimEvent* RunManagerMTWorker::produce(const edm::Event& inpevt,
         << "RunManagerMTWorker::produce: RunID= " << inpevt.id().run() << "  TLS RunID= " << m_tls->currentRunNumber;
     if (m_tls->currentRunNumber != 0 && !m_tls->runTerminated) {
       // If previous run in this thread was not terminated via endRun() call,
-      // terminate it now
+      // then terminate it now
       terminateRun();
     }
     initializeRun();
     m_tls->currentRunNumber = inpevt.id().run();
   }
 
-  m_tls->currentEvent.reset(generateEvent(inpevt));
+  // event and primary
 
+  m_tls->currentEvent.reset(generateEvent(inpevt));
   m_simEvent.clear();
-  m_simEvent.hepEvent(m_generator.genEvent());
-  m_simEvent.weight(m_generator.eventWeight());
+  m_simEvent.setHepEvent(m_generator.genEvent());
+  m_simEvent.setWeight(m_generator.eventWeight());
+
   if (m_generator.genVertex() != nullptr) {
     auto genVertex = m_generator.genVertex();
     m_simEvent.collisionPoint(math::XYZTLorentzVectorD(genVertex->x() / CLHEP::cm,
@@ -569,10 +633,10 @@ TmpSimEvent* RunManagerMTWorker::produce(const edm::Event& inpevt,
   } else {
     edm::LogVerbatim("SimG4CoreApplication")
         << "RunManagerMTWorker::produce: start EventID=" << inpevt.id().event() << " StreamID=" << inpevt.streamID()
-        << " threadIndex=" << getThreadIndex() << " weight=" << m_simEvent.weight() << "; "
-        << m_tls->currentEvent->GetNumberOfPrimaryVertex() << " vertices for Geant4; generator produced "
-        << m_simEvent.nGenParts() << " particles.";
-
+        << " threadIndex=" << getThreadIndex() << " weight=" << m_simEvent.weight()
+        << " Nprimary: " << m_tls->currentEvent->GetNumberOfPrimaryVertex() << " vertices and " << m_simEvent.nTracks()
+        << " particles";
+    // process event
     if (m_UseG4EventManager) {
       m_tls->kernel->GetEventManager()->ProcessOneEvent(m_tls->currentEvent.get());
     } else {
@@ -580,12 +644,12 @@ TmpSimEvent* RunManagerMTWorker::produce(const edm::Event& inpevt,
     }
   }
 
-  //remove memory only needed during event processing
+  // remove memory only needed during event processing
   m_tls->currentEvent.reset();
-
   for (auto& sd : m_tls->sensCaloDets) {
     sd->reset();
   }
+
   edm::LogVerbatim("SimG4CoreApplication") << "RunManagerMTWorker::produce: ended Event " << inpevt.id().event();
   return &m_simEvent;
 }
@@ -622,26 +686,48 @@ G4Event* RunManagerMTWorker::generateEvent(const edm::Event& inpevt) {
   G4int evtid = (G4int)inpevt.id().event();
   G4Event* evt = new G4Event(evtid);
 
-  edm::Handle<edm::HepMCProduct> HepMCEvt;
-  inpevt.getByToken(m_InToken, HepMCEvt);
-
-  m_generator.setGenEvent(HepMCEvt->GetEvent());
-
   // required to reset the GenParticle Id for particles transported
   // along the beam pipe to their original value for SimTrack creation
   resetGenParticleId(inpevt);
 
-  if (!m_nonBeam) {
-    m_generator.HepMC2G4(HepMCEvt->GetEvent(), evt);
-    if (m_LHCTransport) {
-      edm::Handle<edm::HepMCProduct> LHCMCEvt;
-      inpevt.getByToken(m_LHCToken, LHCMCEvt);
-      m_generator.nonCentralEvent2G4(LHCMCEvt->GetEvent(), evt);
-    }
-  } else {
-    m_generator.nonCentralEvent2G4(HepMCEvt->GetEvent(), evt);
-  }
+  edm::Handle<edm::HepMCProduct> HepMCEvt;
+  bool found = inpevt.getByToken(m_InToken, HepMCEvt);
 
+  if (found) {  // HepMC event exists
+
+    m_generator.setGenEvent(HepMCEvt->GetEvent());
+
+    if (!m_nonBeam) {
+      m_generator.HepMC2G4(HepMCEvt->GetEvent(), evt);
+      if (m_LHCTransport) {
+        edm::Handle<edm::HepMCProduct> LHCMCEvt;
+        inpevt.getByToken(m_LHCToken, LHCMCEvt);
+        m_generator.nonCentralEvent2G4(LHCMCEvt->GetEvent(), evt);
+      }
+    } else {
+      m_generator.nonCentralEvent2G4(HepMCEvt->GetEvent(), evt);
+    }
+
+  } else {  // no HepMC event, try to get HepMC3 event
+
+    edm::Handle<edm::HepMC3Product> HepMCEvt3;
+    inpevt.getByToken(m_InToken3, HepMCEvt3);
+
+    HepMC3::GenEvent* genevt3 = new HepMC3::GenEvent();
+    genevt3->read_data(*HepMCEvt3->GetEvent());
+    m_generator3.setGenEvent(genevt3);
+
+    if (!m_nonBeam) {
+      m_generator3.HepMC2G4(genevt3, evt);
+      if (m_LHCTransport) {
+        edm::Handle<edm::HepMC3Product> LHCMCEvt;
+        inpevt.getByToken(m_LHCToken, LHCMCEvt);
+        //m_generator3.nonCentralEvent2G4(LHCMCEvt->GetEvent(), evt);
+      }
+    } else {
+      //m_generator3.nonCentralEvent2G4(HepMCEvt->GetEvent(), evt);
+    }
+  }
   return evt;
 }
 
@@ -660,42 +746,38 @@ void RunManagerMTWorker::DumpMagneticField(const G4Field* field, const std::stri
         << "MTWorker::DumpMagneticField: error opening file <" << file << "> for magnetic field";
   } else {
     // CMS magnetic field volume
-    double rmax = 9000 * mm;
-    double zmax = 24000 * mm;
+    double rmax = 9000 * CLHEP::mm;
+    double zmax = 24000 * CLHEP::mm;
 
-    double dr = 1 * cm;
-    double dz = 5 * cm;
+    double dx = 10 * CLHEP::cm;
+    double dz = 10 * CLHEP::cm;
 
-    int nr = (int)(rmax / dr);
-    int nz = 2 * (int)(zmax / dz);
-
-    double r = 0.0;
-    double z0 = -zmax;
-    double z;
-
-    double phi = 0.0;
-    double cosf = cos(phi);
-    double sinf = sin(phi);
+    int nx = G4lrint(2 * rmax / dx);
+    int nz = G4lrint(2 * zmax / dz);
 
     double point[4] = {0.0, 0.0, 0.0, 0.0};
     double bfield[3] = {0.0, 0.0, 0.0};
 
-    fout << std::setprecision(6);
-    for (int i = 0; i <= nr; ++i) {
-      z = z0;
-      for (int j = 0; j <= nz; ++j) {
-        point[0] = r * cosf;
-        point[1] = r * sinf;
-        point[2] = z;
-        field->GetFieldValue(point, bfield);
-        fout << "R(mm)= " << r / mm << " phi(deg)= " << phi / degree << " Z(mm)= " << z / mm
-             << "   Bz(tesla)= " << bfield[2] / tesla << " Br(tesla)= " << (bfield[0] * cosf + bfield[1] * sinf) / tesla
-             << " Bphi(tesla)= " << (bfield[0] * sinf - bfield[1] * cosf) / tesla << G4endl;
-        z += dz;
-      }
-      r += dr;
-    }
+    double d2 = 1. / CLHEP::mm;
+    double d3 = 1. / CLHEP::tesla;
 
+    fout << std::setprecision(6);
+    fout << "### " << file << " CMS magnetic field: X(mm) Y(mm) Z(mm) Bx(tesla) By(tesla) Bz(tesla)  ###" << G4endl;
+    for (int k = 0; k <= nx; ++k) {
+      double x = k * dx - rmax;
+      for (int i = 0; i <= nx; ++i) {
+        double y = i * dx - rmax;
+        for (int j = 0; j <= nz; ++j) {
+          double z = j * dz - zmax;
+          point[0] = x;
+          point[1] = y;
+          point[2] = z;
+          field->GetFieldValue(point, bfield);
+          fout << x * d2 << " " << y * d2 << " " << z * d2 << " " << bfield[0] * d3 << " " << bfield[1] * d3 << " "
+               << bfield[2] * d3 << G4endl;
+        }
+      }
+    }
     fout.close();
   }
 }

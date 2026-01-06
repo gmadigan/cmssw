@@ -14,10 +14,11 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
     class EDMetadataSentry {
     public:
       // For normal module
-      EDMetadataSentry(edm::StreamID stream);
+      EDMetadataSentry(edm::StreamID stream, bool synchronize);
 
       // For ExternalWork-module's produce()
-      EDMetadataSentry(std::shared_ptr<EDMetadata> metadata) : metadata_(std::move(metadata)) {}
+      EDMetadataSentry(std::shared_ptr<EDMetadata> metadata, bool synchronize)
+          : metadata_(std::move(metadata)), synchronize_(synchronize) {}
 
       EDMetadataSentry(EDMetadataSentry const&) = delete;
       EDMetadataSentry& operator=(EDMetadataSentry const&) = delete;
@@ -26,10 +27,12 @@ namespace ALPAKA_ACCELERATOR_NAMESPACE {
 
       std::shared_ptr<EDMetadata> metadata() { return metadata_; }
 
-      void finish();
+      // true if asynchronous work was (possibly) launched
+      void finish(bool launchedAsyncWork);
 
     private:
       std::shared_ptr<EDMetadata> metadata_;
+      bool const synchronize_;
     };
   }  // namespace detail
 }  // namespace ALPAKA_ACCELERATOR_NAMESPACE

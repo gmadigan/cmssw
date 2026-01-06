@@ -127,7 +127,17 @@ process.load("RecoTracker.TrackProducer.TrackRefitters_cff")
 process.TrackRefitter.src = 'ALCARECOTkAlMinBias'
 process.TrackRefitter.NavigationSchool = ''
 
+####################################################################
+# Refitting Sequence
+####################################################################
+process.load("RecoLocalTracker.SiPixelRecHits.SiPixelTemplateStoreESProducer_cfi")
+process.seqTrackselRefit = cms.Sequence(process.offlineBeamSpot*
+                                        process.TrackRefitter,
+                                        cms.Task(process.SiPixelTemplateStoreESProducer))
+
+####################################################################
 ## PV refit
+####################################################################
 process.load("TrackingTools.TransientTrack.TransientTrackBuilder_cfi")
 
 from RecoVertex.PrimaryVertexProducer.OfflinePrimaryVertices_cfi import offlinePrimaryVertices 
@@ -178,17 +188,34 @@ process.PrimaryVertexResolution = cms.EDAnalyzer('SplitVertexResolution',
                                                  nVtxBins = cms.untracked.double(40.)
                                                  )
 
+###################################################################
+# TFileService
+###################################################################
 process.TFileService = cms.Service("TFileService",
                                    fileName = cms.string(options.outputRootFile),	
                                    closeFileFast = cms.untracked.bool(False)
                                    )
 
+###################################################################
+# Beamspot compatibility check
+###################################################################
+from RecoVertex.BeamSpotProducer.beamSpotCompatibilityChecker_cfi import beamSpotCompatibilityChecker
+process.BeamSpotChecker = beamSpotCompatibilityChecker.clone(
+    bsFromFile = "offlineBeamSpot::RECO",  # source of the event beamspot (in the ALCARECO files)
+    bsFromDB = "offlineBeamSpot::@currentProcess", # source of the DB beamspot (from Global Tag) NOTE: only if dbFromEvent is True!
+    dbFromEvent = True,
+    warningThr = 3, # significance threshold to emit a warning message
+    errorThr = 5    # significance threshold to abort the job
+)
+
+###################################################################
+# Path
+###################################################################
 process.p = cms.Path(process.HLTFilter                               +
-                     process.offlineBeamSpot                         +
-                     process.TrackRefitter                           +
+                     #process.offlineBeamSpot                        +
+                     #process.TrackRefitter                          +
+                     process.BeamSpotChecker                         +
+                     process.seqTrackselRefit                        +
                      process.offlinePrimaryVerticesFromRefittedTrks  +
                      process.PrimaryVertexResolution                 +
-                     process.myanalysis
-                     )
-
-
+                     process.myanalysis)

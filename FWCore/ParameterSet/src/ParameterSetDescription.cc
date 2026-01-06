@@ -40,26 +40,26 @@ namespace edm {
 
   ParameterDescriptionNode* ParameterSetDescription::addNode(ParameterDescriptionNode const& node) {
     std::unique_ptr<ParameterDescriptionNode> clonedNode(node.clone());
-    return addNode(std::move(clonedNode), false, true);
+    return addNode(std::move(clonedNode), Modifier::kNone, true);
   }
 
   ParameterDescriptionNode* ParameterSetDescription::addNode(std::unique_ptr<ParameterDescriptionNode> node) {
-    return addNode(std::move(node), false, true);
+    return addNode(std::move(node), Modifier::kNone, true);
   }
 
   ParameterDescriptionNode* ParameterSetDescription::addOptionalNode(ParameterDescriptionNode const& node,
                                                                      bool writeToCfi) {
     std::unique_ptr<ParameterDescriptionNode> clonedNode(node.clone());
-    return addNode(std::move(clonedNode), true, writeToCfi);
+    return addNode(std::move(clonedNode), Modifier::kOptional, writeToCfi);
   }
 
   ParameterDescriptionNode* ParameterSetDescription::addOptionalNode(std::unique_ptr<ParameterDescriptionNode> node,
                                                                      bool writeToCfi) {
-    return addNode(std::move(node), true, writeToCfi);
+    return addNode(std::move(node), Modifier::kOptional, writeToCfi);
   }
 
   ParameterDescriptionNode* ParameterSetDescription::addNode(std::unique_ptr<ParameterDescriptionNode> node,
-                                                             bool optional,
+                                                             Modifier modifier,
                                                              bool writeToCfi) {
     std::set<std::string> nodeLabels;
     std::set<ParameterTypes> nodeParameterTypes;
@@ -69,7 +69,7 @@ namespace edm {
     throwIfWildcardCollision(nodeParameterTypes, nodeWildcardTypes);
 
     SetDescriptionEntry entry;
-    entry.setOptional(optional);
+    entry.setModifier(modifier);
     entry.setWriteToCfi(writeToCfi);
     entries_.push_back(entry);
     return entries_.back().setNode(std::move(node));
@@ -85,7 +85,7 @@ namespace edm {
 
     std::vector<std::string> parameterNames = pset.getParameterNames();
     if (validatedLabels.size() != parameterNames.size()) {
-      // Three labels will be magically inserted into the top level
+      // These labels will be magically inserted into the top level
       // of a module ParameterSet even though they are not in the
       // python configuration files.  If these are present, then
       // assume they are OK and count them as validated.
@@ -110,6 +110,12 @@ namespace edm {
         validatedLabels.insert(service_type);
       }
 
+      {
+        std::string tryToContinue("@shouldTryToContinue");
+        if (pset.exists(tryToContinue)) {
+          validatedLabels.insert(tryToContinue);
+        }
+      }
       // Try again
       if (validatedLabels.size() != parameterNames.size()) {
         if (IllegalParameters::throwAnException() && !anythingAllowed()) {
@@ -119,17 +125,29 @@ namespace edm {
     }
   }
 
-  void ParameterSetDescription::writeCfi(std::ostream& os, bool startWithComma, int indentation) const {
-    using std::placeholders::_1;
+  void ParameterSetDescription::writeCfi(std::ostream& os,
+                                         bool startWithComma,
+                                         int indentation,
+                                         CfiOptions& options) const {
     bool wroteSomething = false;
 
-    for_all(entries_,
-            std::bind(&ParameterSetDescription::writeNode,
-                      _1,
-                      std::ref(os),
-                      std::ref(startWithComma),
-                      indentation,
-                      std::ref(wroteSomething)));
+    bool seenWildcard = false;
+    bool seenMultipleWildcards = false;
+    for (auto const& entry : entries_) {
+      //only add the first seen wildcard to the cfi. This avoids possible ambiguities.
+      if (entry.node()->isWildcard()) {
+        if (seenWildcard == true) {
+          seenMultipleWildcards = true;
+          continue;
+        }
+        seenWildcard = true;
+      }
+      writeNode(entry, os, startWithComma, indentation, options, wroteSomething);
+    }
+
+    if ((anythingAllowed() or seenMultipleWildcards)) {
+      cfi::parameterMustBeTyped(options);
+    }
 
     if (wroteSomething) {
       char oldFill = os.fill();
@@ -140,7 +158,7 @@ namespace edm {
   void ParameterSetDescription::validateNode(SetDescriptionEntry const& entry,
                                              ParameterSet& pset,
                                              std::set<std::string>& validatedLabels) {
-    entry.node()->validate(pset, validatedLabels, entry.optional());
+    entry.node()->validate(pset, validatedLabels, entry.modifier());
   }
 
   void ParameterSetDescription::print(std::ostream& os, DocFormatHelper& dfh) const {
@@ -217,16 +235,23 @@ namespace edm {
     }
   }
 
-  void ParameterSetDescription::writeNode(
-      SetDescriptionEntry const& entry, std::ostream& os, bool& startWithComma, int indentation, bool& wroteSomething) {
+  void ParameterSetDescription::writeNode(SetDescriptionEntry const& entry,
+                                          std::ostream& os,
+                                          bool& startWithComma,
+                                          int indentation,
+                                          CfiOptions& options,
+                                          bool& wroteSomething) {
     if (entry.writeToCfi()) {
-      entry.node()->writeCfi(os, entry.optional(), startWithComma, indentation, wroteSomething);
+      entry.node()->writeCfi(os, entry.modifier(), startWithComma, indentation, options, wroteSomething);
+    } else {
+      //The simplest way to handle this is to force all items to be full in this PSet
+      cfi::parameterMustBeTyped(options);
     }
   }
 
   void ParameterSetDescription::printNode(SetDescriptionEntry const& entry, std::ostream& os, DocFormatHelper& dfh) {
     if (dfh.pass() < 2) {
-      entry.node()->print(os, entry.optional(), entry.writeToCfi(), dfh);
+      entry.node()->print(os, entry.modifier(), entry.writeToCfi(), dfh);
     } else {
       entry.node()->printNestedContent(os, entry.optional(), dfh);
     }
@@ -318,9 +343,9 @@ namespace edm {
 
   ParameterDescriptionNode* ParameterSetDescription::ifExists(ParameterDescriptionNode const& node1,
                                                               ParameterDescriptionNode const& node2,
-                                                              bool optional,
+                                                              Modifier modifier,
                                                               bool writeToCfi) {
     std::unique_ptr<ParameterDescriptionNode> pdIfExists = std::make_unique<IfExistsDescription>(node1, node2);
-    return addNode(std::move(pdIfExists), optional, writeToCfi);
+    return addNode(std::move(pdIfExists), modifier, writeToCfi);
   }
 }  // namespace edm

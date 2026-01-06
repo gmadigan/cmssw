@@ -2,7 +2,6 @@ import FWCore.ParameterSet.Config as cms
 from Validation.RecoTau.RecoTauValidation_cfi import *
 import copy
 
-from RecoJets.Configuration.RecoPFJets_cff import *
 import PhysicsTools.PatAlgos.tools.helpers as helpers
 
 MuPrimaryVertexFilter = cms.EDFilter(
@@ -111,9 +110,9 @@ proc.efficienciesRealMuonsData.plots = Utils.SetPlotSequence(proc.TauValNumerato
 proc.efficienciesRealMuonsDataSummary = cms.EDProducer("TauDQMHistEffProducer",
     plots = cms.PSet(
         Summary = cms.PSet(
-            denominator = cms.string('RecoTauV/hpsPFTauProducerRealMuonsData_Summary/#PAR#PlotDen'),
-            efficiency = cms.string('RecoTauV/hpsPFTauProducerRealMuonsData_Summary/#PAR#Plot'),
-            numerator = cms.string('RecoTauV/hpsPFTauProducerRealMuonsData_Summary/#PAR#PlotNum'),
+            denominator = cms.string('RecoTauV/standardValidation/hpsPFTauProducerRealMuonsData_Summary/#PAR#PlotDen'),
+            efficiency = cms.string('RecoTauV/standardValidation/hpsPFTauProducerRealMuonsData_Summary/#PAR#Plot'),
+            numerator = cms.string('RecoTauV/standardValidation/hpsPFTauProducerRealMuonsData_Summary/#PAR#PlotNum'),
             parameter = cms.vstring('summary'),
             stepByStep = cms.bool(True)
         ),

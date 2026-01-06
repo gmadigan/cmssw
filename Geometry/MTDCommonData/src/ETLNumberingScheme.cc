@@ -32,68 +32,79 @@ uint32_t ETLNumberingScheme::getUnitID(const MTDBaseNumber& baseNumber) const {
     return 0;
   }
 
-  // Discriminate pre-TDR and TDR scenarios
+  const bool prev8(baseNumber.getLevelName(2).find("Sensor") != std::string::npos);
+  const bool prev9(baseNumber.getLevelName(2).find("Half_") == std::string::npos);
 
-  const bool preTDR = (baseNumber.getLevelName(3).find("Ring") != std::string::npos);
+  std::stringstream ss;
+  auto dump_levels = [&]() {
+    for (size_t ii = 0; ii < nLevels; ii++) {
+      ss << ii << ": " << baseNumber.getLevelName(ii) << "  ";
+    }
+    ss << "\nReturning 0";
+    return ss.str();
+  };
 
-  const uint32_t modCopy(baseNumber.getCopyNumber(2));
-
-  const std::string_view& ringName(baseNumber.getLevelName(3));  // name of ring volume
-  int modtyp(0);
-  std::string_view baseName = ringName.substr(ringName.find(':') + 1);
-  int ringCopy(::atoi(baseName.data() + 4));
-
-  uint32_t discN, sectorS, sectorN;
-  if (!preTDR) {
-    discN = (baseNumber.getLevelName(4).find("Disc1") != std::string::npos) ? 0 : 1;
-    sectorS = (baseNumber.getLevelName(3).find("Front") != std::string::npos) ? 0 : 1;
-    sectorN = baseNumber.getCopyNumber(3);
-
-    ETLDetId tmpId;
-    ringCopy = static_cast<int>(tmpId.encodeSector(discN, sectorS, sectorN));
-
+  uint32_t modCopy(baseNumber.getCopyNumber(2));
+  if (!prev9) {
+    modCopy = baseNumber.getCopyNumber(3);
+  }
+  uint32_t modtyp(0);
+  if (prev9) {
     modtyp = (baseNumber.getLevelName(2).find("_Left") != std::string::npos) ? 1 : 2;
+  } else {
+    modtyp = baseNumber.getCopyNumber(2);
+  }
+  uint32_t sensor(0);
+  if (!prev8) {
+    sensor = baseNumber.getCopyNumber(1);
+  }
+  // for v9 keep the same sensor order inside a module as in v8
+  if (!prev9 && modtyp == 2) {
+    sensor = (sensor == 1) ? 2 : 1;
   }
 
-  // Side choice: up to scenario D38 is given by level 7 (HGCal v9)
-  int nSide(7);
-  const std::string_view& sideName(baseNumber.getLevelName(nSide));
-  // Side choice: from scenario D41 is given by level 8 (HGCal v10)
-  if (sideName.find("CALOECTSFront") != std::string::npos) {
+  uint32_t discN, sectorS, sectorN;
+  uint32_t offset = prev9 ? 3 : 4;
+  discN = (baseNumber.getLevelName(offset + 1).find("Disc1") != std::string::npos) ? 0 : 1;
+  sectorS = (baseNumber.getLevelName(offset).find("Front") != std::string::npos) ? 0 : 1;
+  sectorN = baseNumber.getCopyNumber(offset);
+
+  ETLDetId tmpId;
+  uint32_t ringCopy = static_cast<int>(tmpId.encodeSector(discN, sectorS, sectorN));
+
+  uint32_t nSide(999);
+  if (baseNumber.getLevelName(7).find("CALOECTSFront") != std::string::npos) {
     nSide = 8;
+  } else if (baseNumber.getLevelName(8).find("CALOECTSFront") != std::string::npos) {
+    nSide = 9;
+  } else {
+    edm::LogWarning("MTDGeom") << "ETLNumberingScheme::getUnitID(): incorrect volume stack: \n" << dump_levels();
+    return 0;
   }
   const uint32_t sideCopy(baseNumber.getCopyNumber(nSide));
   const uint32_t zside(sideCopy == 1 ? 1 : 0);
 
 #ifdef EDM_ML_DEBUG
-  edm::LogInfo("MTDGeom") << baseNumber.getLevelName(0) << ", " << baseNumber.getLevelName(1) << ", "
-                          << baseNumber.getLevelName(2) << ", " << baseNumber.getLevelName(3) << ", "
-                          << baseNumber.getLevelName(4) << ", " << baseNumber.getLevelName(5) << ", "
-                          << baseNumber.getLevelName(6) << ", " << baseNumber.getLevelName(7) << ", "
-                          << baseNumber.getLevelName(8) << ", " << baseNumber.getLevelName(9) << ", "
-                          << baseNumber.getLevelName(10) << ", " << baseNumber.getLevelName(11);
+  edm::LogInfo("MTDGeom") << dump_levels();
 #endif
 
   // error checking
 
-  if ((modtyp != 0 && preTDR) || (modtyp == 0 && !preTDR)) {
+  if (modtyp == 0) {
     edm::LogWarning("MTDGeom") << "ETLNumberingScheme::getUnitID(): "
                                << "****************** Bad module name = " << modtyp
                                << ", Volume Name = " << baseNumber.getLevelName(4);
     return 0;
   }
 
-  if ((preTDR && (1 > modCopy || ETLDetId::kETLv1maxModule < modCopy)) ||
-      (!preTDR && (1 > modCopy ||
-                   static_cast<unsigned>(std::max(ETLDetId::kETLv4maxModule, ETLDetId::kETLv5maxModule)) < modCopy))) {
+  if (1 > modCopy || static_cast<unsigned>(std::max(ETLDetId::kETLv4maxModule, ETLDetId::kETLv5maxModule)) < modCopy) {
     edm::LogWarning("MTDGeom") << "ETLNumberingScheme::getUnitID(): "
                                << "****************** Bad module copy = " << modCopy
                                << ", Volume Number = " << baseNumber.getCopyNumber(4);
     return 0;
   }
 
-  if ((preTDR && (1 > ringCopy || ETLDetId::kETLv1maxRing < ringCopy)) ||
-      (!preTDR && (1 > ringCopy || ETLDetId::kETLv4maxRing < ringCopy))) {
+  if (1 > ringCopy || ETLDetId::kETLv4maxRing < ringCopy) {
     edm::LogWarning("MTDGeom") << "ETLNumberingScheme::getUnitID(): "
                                << "****************** Bad ring copy = " << ringCopy
                                << ", Volume Number = " << baseNumber.getCopyNumber(3);
@@ -102,22 +113,37 @@ uint32_t ETLNumberingScheme::getUnitID(const MTDBaseNumber& baseNumber) const {
 
   // all inputs are fine. Go ahead and decode
 
-  ETLDetId thisETLdetid(zside, ringCopy, modCopy, modtyp);
-  const uint32_t intindex = thisETLdetid.rawId();
-
+  // Different for v8 and pre v8 ETL geometries
+  uint32_t intindex = 0;
+  uint32_t altintindex = 0;
+  if (prev8) {
+    ETLDetId thisETLdetid(zside, ringCopy, modCopy, modtyp);
+    intindex = thisETLdetid.rawId();
 #ifdef EDM_ML_DEBUG
-  edm::LogInfo("MTDGeom") << "ETL Numbering scheme: "
-                          << " ring = " << ringCopy << " zside = " << zside << " module = " << modCopy
-                          << " modtyp = " << modtyp << " Raw Id = " << intindex << thisETLdetid;
+    edm::LogInfo("MTDGeom") << "ETL Numbering scheme: "
+                            << " ring = " << ringCopy << " zside = " << zside << " module = " << modCopy
+                            << " modtyp = " << modtyp << " Raw Id = " << intindex;
 #endif
-  if (!preTDR) {
+
     ETLDetId altETLdetid(zside, discN, sectorS, sectorN, modCopy, modtyp);
-    const uint32_t altintindex = altETLdetid.rawId();
-    if (intindex != altintindex) {
-      edm::LogWarning("MTDGeom") << "Incorrect alternative construction \n"
-                                 << "disc = " << discN << " disc side = " << sectorS << " sector = " << sectorN << "\n"
-                                 << altETLdetid;
-    }
+    altintindex = altETLdetid.rawId();
+
+  } else {
+    ETLDetId thisETLdetid(zside, ringCopy, modCopy, modtyp, sensor);
+    intindex = thisETLdetid.rawId();
+#ifdef EDM_ML_DEBUG
+    edm::LogInfo("MTDGeom") << "ETL Numbering scheme: "
+                            << " ring = " << ringCopy << " zside = " << zside << " module = " << modCopy
+                            << " modtyp = " << modtyp << " sensor = " << sensor << " Raw Id = " << intindex;
+#endif
+
+    ETLDetId altETLdetid(zside, discN, sectorS, sectorN, modCopy, modtyp, sensor);
+    altintindex = altETLdetid.rawId();
+  }
+
+  if (intindex != altintindex) {
+    edm::LogWarning("MTDGeom") << "Incorrect alternative construction \n"
+                               << "disc = " << discN << " disc side = " << sectorS << " sector = " << sectorN << "\n";
   }
 
   return intindex;

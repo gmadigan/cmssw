@@ -1,5 +1,6 @@
 import FWCore.ParameterSet.Config as cms
 
+from RecoTracker.TkSeedingLayers.PixelLayerTriplets_cfi import PixelLayerTriplets
 from RecoTracker.TkHitPairs.hitPairEDProducer_cfi import hitPairEDProducer as _hitPairEDProducer
 from RecoTracker.PixelSeeding.pixelTripletHLTEDProducer_cfi import pixelTripletHLTEDProducer as _pixelTripletHLTEDProducer
 from RecoTracker.PixelLowPtUtilities.ClusterShapeHitFilterESProducer_cfi import *
@@ -32,7 +33,7 @@ hiConformalPixelTracks = _mod.pixelTracks.clone(
     # Fitter
     Fitter = 'pixelFitterByConformalMappingAndLine',
     # Filter
-    Filter = "hiConformalPixelFilter",   
+    Filter = "hiConformalPixelFilter",
     # Cleaner
     Cleaner = "trackCleaner"
 )
@@ -54,7 +55,7 @@ hiConformalPixelTracksPhase1TrackingRegions = globalTrackingRegionWithVertices.c
 	VertexCollection = "offlinePrimaryVertices",
 	ptMin            = 0.3,
 	useFoundVertices = True,
-	originRadius     = 0.2 
+	originRadius     = 0.2
     )
 )
 
@@ -62,11 +63,11 @@ hiConformalPixelTracksPhase1TrackingRegions = globalTrackingRegionWithVertices.c
 # Using 4 layers layerlist
 from RecoTracker.IterativeTracking.LowPtQuadStep_cff import lowPtQuadStepSeedLayers
 hiConformalPixelTracksPhase1SeedLayers = lowPtQuadStepSeedLayers.clone(
-    BPix = cms.PSet( 
+    BPix = cms.PSet(
 	HitProducer = cms.string('siPixelRecHits'),
         TTRHBuilder = cms.string('WithTrackAngle'),
     ),
-    FPix = cms.PSet( 
+    FPix = cms.PSet(
         HitProducer = cms.string('siPixelRecHits'),
         TTRHBuilder = cms.string('WithTrackAngle'),
     )
@@ -86,7 +87,7 @@ hiConformalPixelTracksPhase1HitQuadrupletsCA = lowPtQuadStepHitQuadruplets.clone
     doublets   = "hiConformalPixelTracksPhase1HitDoubletsCA",
     CAPhiCut   = 0.2,
     CAThetaCut = 0.0012,
-    SeedComparitorPSet = dict( 
+    SeedComparitorPSet = dict(
        ComponentName = 'none'
     ),
     extraHitRPhitolerance = 0.032,
@@ -123,12 +124,36 @@ phase1Pixel.toModify(hiConformalPixelTracks,
 
 hiConformalPixelTracksTask = cms.Task(
     hiTrackingRegionWithVertex ,
+    PixelLayerTriplets ,
     hiConformalPixelTracksHitDoublets ,
     hiConformalPixelTracksHitTriplets ,
     pixelFitterByConformalMappingAndLine ,
     hiConformalPixelFilter ,
     hiConformalPixelTracks
 )
+
+## These are the parameters used for the offline CUDA HI Pixel Tracks
+## leaving them here for the records until we have the Alpaka equivalent
+
+# hiPixelTracksCUDA = _pixelTracksCUDA.clone(pixelRecHitSrc="siPixelRecHitsPreSplittingCUDA", idealConditions = False,
+#         ptmin = 0.25, z0Cut = 8.0, hardCurvCut = 0.0756, doPtCut = False,
+#         onGPU = True,
+#         dcaCutInnerTriplet = 0.05, dcaCutOuterTriplet = 0.10,
+#         CAThetaCutForward = 0.002, CAThetaCutBarrel = 0.001,
+#         phiCuts = cms.vint32(19*[900]), #19 pairs
+#         trackQualityCuts = dict(
+#           chi2MaxPt = 10,
+#           chi2Coeff = [0.9,1.8],
+#           chi2Scale = 1.8,
+#           tripletMinPt = 0.1,
+#           tripletMaxTip = 0.3,
+#           tripletMaxZip = 12,
+#           quadrupletMinPt = 0.1,
+#           quadrupletMaxTip = 0.5,
+#           quadrupletMaxZip = 12
+#         ))
+
+
 
 hiConformalPixelTracksTaskPhase1 = cms.Task(
     hiConformalPixelTracksPhase1TrackingRegions ,
@@ -139,4 +164,11 @@ hiConformalPixelTracksTaskPhase1 = cms.Task(
     hiConformalPixelTracksPhase1Filter ,
     hiConformalPixelTracks
 )
-hiConformalPixelTracksSequencePhase1 = cms.Sequence(hiConformalPixelTracksTaskPhase1)
+
+phase1Pixel.toReplaceWith(hiConformalPixelTracksTask, hiConformalPixelTracksTaskPhase1)
+
+from Configuration.Eras.Modifier_highBetaStar_cff import highBetaStar
+highBetaStar.toModify(hiConformalPixelTracksPhase1TrackingRegions.RegionPSet, ptMin = 0.05)
+highBetaStar.toModify(hiConformalPixelTracksPhase1Filter, ptMin = 0.05)
+highBetaStar.toModify(hiTrackingRegionWithVertex.RegionPSet, VertexCollection = "offlinePrimaryVertices", ptMin = 0.05)
+highBetaStar.toModify(hiConformalPixelFilter, VertexCollection = "offlinePrimaryVertices", ptMin = 0.05)

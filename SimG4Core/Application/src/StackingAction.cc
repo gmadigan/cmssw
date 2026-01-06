@@ -1,8 +1,9 @@
 #include "SimG4Core/Application/interface/StackingAction.h"
-#include "SimG4Core/Application/interface/TrackingAction.h"
 #include "SimG4Core/Notification/interface/MCTruthUtil.h"
 #include "SimG4Core/Notification/interface/TrackInformation.h"
 #include "SimG4Core/Notification/interface/CMSSteppingVerbose.h"
+#include "SimG4Core/Notification/interface/G4TrackToParticleID.h"
+#include "SimG4Core/Physics/interface/CMSG4TrackInterface.h"
 
 #include "FWCore/MessageLogger/interface/MessageLogger.h"
 
@@ -11,14 +12,13 @@
 #include "G4LogicalVolumeStore.hh"
 #include "G4RegionStore.hh"
 #include "Randomize.hh"
-#include "G4SystemOfUnits.hh"
+#include <CLHEP/Units/SystemOfUnits.h>
 #include "G4VSolid.hh"
 #include "G4TransportationManager.hh"
 #include "G4GammaGeneralProcess.hh"
 #include "G4LossTableManager.hh"
 
-StackingAction::StackingAction(const TrackingAction* trka, const edm::ParameterSet& p, const CMSSteppingVerbose* sv)
-    : trackAction(trka), steppingVerbose(sv) {
+StackingAction::StackingAction(const edm::ParameterSet& p, const CMSSteppingVerbose* sv) : steppingVerbose(sv) {
   trackNeutrino = p.getParameter<bool>("TrackNeutrino");
   killHeavy = p.getParameter<bool>("KillHeavy");
   killGamma = p.getParameter<bool>("KillGamma");
@@ -28,8 +28,8 @@ StackingAction::StackingAction(const TrackingAction* trka, const edm::ParameterS
   kmaxNeutron = p.getParameter<double>("NeutronThreshold") * CLHEP::MeV;
   killDeltaRay = p.getParameter<bool>("KillDeltaRay");
   limitEnergyForVacuum = p.getParameter<double>("CriticalEnergyForVacuum") * CLHEP::MeV;
-  maxTrackTime = p.getParameter<double>("MaxTrackTime") * ns;
-  maxTrackTimeForward = p.getParameter<double>("MaxTrackTimeForward") * ns;
+  maxTrackTime = p.getParameter<double>("MaxTrackTime") * CLHEP::ns;
+  maxTrackTimeForward = p.getParameter<double>("MaxTrackTimeForward") * CLHEP::ns;
   maxZCentralCMS = p.getParameter<double>("MaxZCentralCMS") * CLHEP::m;
   maxTrackTimes = p.getParameter<std::vector<double> >("MaxTrackTimes");
   maxTimeNames = p.getParameter<std::vector<std::string> >("MaxTimeNames");
@@ -57,6 +57,11 @@ StackingAction::StackingAction(const TrackingAction* trka, const edm::ParameterS
   nRusRoCastor = p.getParameter<double>("RusRoCastorNeutron");
   nRusRoWorld = p.getParameter<double>("RusRoWorldNeutron");
 
+  gRusRoZDC = p.getParameter<double>("RusRoZDCGamma");
+  gRusRoHGcal = p.getParameter<double>("RusRoHGcalGamma");
+  nRusRoZDC = p.getParameter<double>("RusRoZDCNeutron");
+  nRusRoHGcal = p.getParameter<double>("RusRoHGcalNeutron");
+
   if (gRusRoEnerLim > 0.0 && (gRusRoEcal < 1.0 || gRusRoHcal < 1.0 || gRusRoMuonIron < 1.0 || gRusRoPreShower < 1.0 ||
                               gRusRoCastor < 1.0 || gRusRoWorld < 1.0)) {
     gRRactive = true;
@@ -74,6 +79,7 @@ StackingAction::StackingAction(const TrackingAction* trka, const edm::ParameterS
         << " *** Kill secondaries in Calorimetetrs volume = " << killInCalo << "\n"
         << " *** Kill electromagnetic secondaries from hadrons in Calorimeters volume= " << killInCaloEfH;
   }
+  m_trackInterface = CMSG4TrackInterface::instance();
 
   initPointer();
 
@@ -121,6 +127,8 @@ StackingAction::StackingAction(const TrackingAction* trka, const edm::ParameterS
         << "                 HCAL Prob= " << gRusRoHcal << "\n"
         << "             MuonIron Prob= " << gRusRoMuonIron << "\n"
         << "            PreShower Prob= " << gRusRoPreShower << "\n"
+        << "                HGCAL Prob= " << gRusRoHGcal << "\n"
+        << "                  ZDC Prob= " << gRusRoZDC << "\n"
         << "               CASTOR Prob= " << gRusRoCastor << "\n"
         << "                World Prob= " << gRusRoWorld;
   }
@@ -132,6 +140,8 @@ StackingAction::StackingAction(const TrackingAction* trka, const edm::ParameterS
         << "                 HCAL Prob= " << nRusRoHcal << "\n"
         << "             MuonIron Prob= " << nRusRoMuonIron << "\n"
         << "            PreShower Prob= " << nRusRoPreShower << "\n"
+        << "                HGCAL Prob= " << nRusRoHGcal << "\n"
+        << "                  ZDC Prob= " << nRusRoZDC << "\n"
         << "               CASTOR Prob= " << nRusRoCastor << "\n"
         << "                World Prob= " << nRusRoWorld;
   }
@@ -199,7 +209,7 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* aTrac
       if (time > maxTrackTimeForward) {
         classification = fKill;
       } else {
-        const G4Track* mother = trackAction->geant4Track();
+        const G4Track* mother = m_trackInterface->getCurrentTrack();
         MCTruthUtil::secondary(track, *mother, 0);
       }
 
@@ -239,14 +249,16 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* aTrac
             }
           }
 
-          if (killDeltaRay && classification != fKill && subType == fIonisation) {
+          if (killDeltaRay && classification != fKill && aTrack->GetParentID() > 0 &&
+              G4TrackToParticleID::isGammaElectronPositron(aTrack)) {
             classification = fKill;
           }
+
           if (killInCalo && classification != fKill && isThisRegion(reg, caloRegions)) {
             classification = fKill;
           }
           if (killInCaloEfH && classification != fKill) {
-            int pdgMother = std::abs(trackAction->geant4Track()->GetDefinition()->GetPDGEncoding());
+            int pdgMother = std::abs(m_trackInterface->getCurrentTrack()->GetDefinition()->GetPDGEncoding());
             if ((pdg == 22 || abspdg == 11) && pdgMother != 11 && pdgMother != 22 && isThisRegion(reg, caloRegions)) {
               classification = fKill;
             }
@@ -255,7 +267,7 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* aTrac
 
         // Russian roulette && MC truth
         if (classification != fKill) {
-          const G4Track* mother = trackAction->geant4Track();
+          const G4Track* mother = m_trackInterface->getCurrentTrack();
           int flag = 0;
           if (savePDandCinAll) {
             flag = isItPrimaryDecayProductOrConversion(subType, *mother);
@@ -275,7 +287,7 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* aTrac
             double currentWeight = aTrack->GetWeight();
 
             if (1.0 >= currentWeight) {
-              double prob = 1.0;
+              double prob = 1.001;
               double elim = 0.0;
 
               // neutron
@@ -289,6 +301,10 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* aTrac
                   prob = nRusRoMuonIron;
                 } else if (reg == regionPreShower) {
                   prob = nRusRoPreShower;
+                } else if (reg == regionHGcal) {
+                  prob = nRusRoHGcal;
+                } else if (reg == regionZDC) {
+                  prob = nRusRoZDC;
                 } else if (reg == regionCastor) {
                   prob = nRusRoCastor;
                 } else if (reg == regionWorld) {
@@ -311,6 +327,10 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* aTrac
                     prob = gRusRoHcal;
                   } else if (reg == regionMuonIron) {
                     prob = gRusRoMuonIron;
+                  } else if (reg == regionHGcal) {
+                    prob = gRusRoHGcal;
+                  } else if (reg == regionZDC) {
+                    prob = gRusRoZDC;
                   } else if (reg == regionCastor) {
                     prob = gRusRoCastor;
                   } else if (reg == regionWorld) {
@@ -372,6 +392,12 @@ void StackingAction::initPointer() {
     }
     if ((gRusRoCastor < 1.0 || nRusRoCastor < 1.0) && rname == "CastorRegion") {
       regionCastor = reg;
+    }
+    if ((gRusRoZDC < 1.0 || nRusRoZDC < 1.0) && rname == "ZDCRegion") {
+      regionZDC = reg;
+    }
+    if ((gRusRoHGcal < 1.0 || nRusRoHGcal < 1.0) && rname == "HGCalRegion") {
+      regionHGcal = reg;
     }
     if ((gRusRoWorld < 1.0 || nRusRoWorld < 1.0) && rname == "DefaultRegionForTheWorld") {
       regionWorld = reg;

@@ -14,8 +14,9 @@ def _addProcessAccelerators(process):
     process.load("Configuration.StandardSequences.Accelerators_cff")
 
 from Configuration.ProcessModifiers.gpu_cff import gpu
-from Configuration.ProcessModifiers.pixelNtupletFit_cff import pixelNtupletFit
-modifyConfigurationStandardSequencesServicesAddProcessAccelerators_ = (gpu | pixelNtupletFit).makeProcessModifier(_addProcessAccelerators)
+from Configuration.ProcessModifiers.alpaka_cff import alpaka
+
+modifyConfigurationStandardSequencesServicesAddProcessAccelerators_ = (gpu | alpaka).makeProcessModifier(_addProcessAccelerators)
 
 # load TritonService when SONIC workflow is enabled
 def _addTritonService(process):

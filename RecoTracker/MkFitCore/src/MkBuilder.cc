@@ -44,6 +44,12 @@ namespace mkfit {
       m_fitters.populate(n_thr - m_fitters.size());
       m_finders.populate(n_thr - m_finders.size());
     }
+
+    void clear() {
+      m_cloners.clear();
+      m_fitters.clear();
+      m_finders.clear();
+    }
   };
 
   CMS_SA_ALLOW ExecutionContext g_exe_ctx;
@@ -114,14 +120,14 @@ namespace {
     const float pt = 1.f / fir->getPar(0, 0, 3);
     std::cout << "propagate to lay=" << ilay << " start from x=" << fir->getPar(0, 0, 0)
               << " y=" << fir->getPar(0, 0, 1) << " z=" << fir->getPar(0, 0, 2)
-              << " r=" << getHypot(fir->getPar(0, 0, 0), fir->getPar(0, 0, 1))
+              << " r=" << hipo(fir->getPar(0, 0, 0), fir->getPar(0, 0, 1))
               << " px=" << pt * std::cos(fir->getPar(0, 0, 4)) << " py=" << pt * std::sin(fir->getPar(0, 0, 4))
               << " pz=" << pt / std::tan(fir->getPar(0, 0, 5)) << " pT=" << pt << std::endl;
   }
 
   void post_prop_print(int ilay, MkBase *fir) {
     std::cout << "propagate to lay=" << ilay << " arrive at x=" << fir->getPar(0, 1, 0) << " y=" << fir->getPar(0, 1, 1)
-              << " z=" << fir->getPar(0, 1, 2) << " r=" << getHypot(fir->getPar(0, 1, 0), fir->getPar(0, 1, 1))
+              << " z=" << fir->getPar(0, 1, 2) << " r=" << hipo(fir->getPar(0, 1, 0), fir->getPar(0, 1, 1))
               << std::endl;
   }
 
@@ -155,6 +161,11 @@ namespace {
     return mkfit::sortByScoreTrackCand(cand1, cand2);
   }
 
+#ifdef RNT_DUMP_MkF_SelHitIdcs
+  constexpr bool alwaysUseHitSelectionV2 = true;
+#else
+  constexpr bool alwaysUseHitSelectionV2 = false;
+#endif
 }  // end unnamed namespace
 
 //------------------------------------------------------------------------------
@@ -166,6 +177,7 @@ namespace mkfit {
   std::unique_ptr<MkBuilder> MkBuilder::make_builder(bool silent) { return std::make_unique<MkBuilder>(silent); }
 
   void MkBuilder::populate() { g_exe_ctx.populate(Config::numThreadsFinder); }
+  void MkBuilder::clear() { g_exe_ctx.clear(); }
 
   std::pair<int, int> MkBuilder::max_hits_layer(const EventOfHits &eoh) const {
     int maxN = 0;
@@ -268,7 +280,7 @@ namespace mkfit {
       int j = seeds_sorted ? i : ranks[i];
       int reg = part.m_region[j];
       const Track &seed = in_seeds[j];
-      insert_seed(seed, reg, seed_cursors[reg]++);
+      insert_seed(seed, j, reg, seed_cursors[reg]++);
 
       HitOnTrack hot = seed.getLastHitOnTrack();
       m_seedMinLastLayer[reg] = std::min(m_seedMinLastLayer[reg], hot.layer);
@@ -405,7 +417,7 @@ namespace mkfit {
   //------------------------------------------------------------------------------
 
   void MkBuilder::seed_post_cleaning(TrackVec &tv) {
-    if (Const::nan_n_silly_check_seeds) {
+    if constexpr (Const::nan_n_silly_check_seeds) {
       int count = 0;
 
       for (int i = 0; i < (int)tv.size(); ++i) {
@@ -414,7 +426,7 @@ namespace mkfit {
                                           "Post-cleaning seed silly value check and fix");
         if (silly) {
           ++count;
-          if (Const::nan_n_silly_remove_bad_seeds) {
+          if constexpr (Const::nan_n_silly_remove_bad_seeds) {
             // XXXX MT
             // Could do somethin smarter here: set as Stopped ?  check in seed cleaning ?
             tv.erase(tv.begin() + i);
@@ -441,7 +453,7 @@ namespace mkfit {
     assert(!in_seeds.empty());
     m_tracks.resize(in_seeds.size());
 
-    import_seeds(in_seeds, seeds_sorted, [&](const Track &seed, int region, int pos) {
+    import_seeds(in_seeds, seeds_sorted, [&](const Track &seed, int seed_idx, int region, int pos) {
       m_tracks[pos] = seed;
       m_tracks[pos].setNSeedHits(seed.nTotalHits());
       m_tracks[pos].setEtaRegion(region);
@@ -456,7 +468,7 @@ namespace mkfit {
 
     TrackVec &cands = m_tracks;
 
-    tbb::parallel_for_each(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
+    TBB_PARALLEL_FOR_EACH(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
       if (iteration_dir == SteeringParams::IT_BkwSearch && !m_job->steering_params(region).has_bksearch_plan()) {
         printf("No backward search plan for region %d\n", region);
         return;
@@ -473,7 +485,7 @@ namespace mkfit {
 
       const RegionOfSeedIndices rosi(m_seedEtaSeparators, region);
 
-      tbb::parallel_for(rosi.tbb_blk_rng_vec(), [&](const tbb::blocked_range<int> &blk_rng) {
+      TBB_PARALLEL_FOR(rosi.tbb_blk_rng_vec(), [&](const tbb::blocked_range<int> &blk_rng) {
         auto mkfndr = g_exe_ctx.m_finders.makeOrGet();
 
         RangeOfSeedIndices rng = rosi.seed_rng(blk_rng);
@@ -515,10 +527,13 @@ namespace mkfit {
             prev_layer = curr_layer;
             curr_layer = layer_plan_it.layer();
             mkfndr->setup(prop_config,
+                          m_job->m_iter_config,
                           m_job->m_iter_config.m_params,
                           m_job->m_iter_config.m_layer_configs[curr_layer],
                           st_par,
                           m_job->get_mask_for_layer(curr_layer),
+                          m_event,
+                          region,
                           m_job->m_in_fwd);
 
             const LayerOfHits &layer_of_hits = m_job->m_event_of_hits[curr_layer];
@@ -610,8 +625,8 @@ namespace mkfit {
 
     m_event_of_comb_cands.reset((int)in_seeds.size(), m_job->max_max_cands());
 
-    import_seeds(in_seeds, seeds_sorted, [&](const Track &seed, int region, int pos) {
-      m_event_of_comb_cands.insertSeed(seed, m_job->steering_params(region).m_track_scorer, region, pos);
+    import_seeds(in_seeds, seeds_sorted, [&](const Track &seed, int seed_idx, int region, int pos) {
+      m_event_of_comb_cands.insertSeed(seed, seed_idx, m_job->steering_params(region).m_track_scorer, region, pos);
     });
   }
 
@@ -645,7 +660,7 @@ namespace mkfit {
               continue;
             }
             // Check if the candidate is close to it's max_r, pi/2 - 0.2 rad (11.5 deg)
-            if (iteration_dir == SteeringParams::IT_FwdSearch && ccand[ic].pT() < 1.2) {
+            if (iteration_dir == SteeringParams::IT_FwdSearch && ccand[ic].pT() < 1.2f) {
               const float dphi = std::abs(ccand[ic].posPhi() - ccand[ic].momPhi());
               if (ccand[ic].posRsq() > 625.f && dphi > 1.371f && dphi < 4.512f) {
                 // printf("Stopping cand at r=%f, posPhi=%.1f momPhi=%.2f pt=%.2f emomEta=%.2f\n",
@@ -659,7 +674,7 @@ namespace mkfit {
             seed_cand_vec.push_back(std::pair<int, int>(iseed, ic));
             ccand[ic].resetOverlaps();
 
-            if (Const::nan_n_silly_check_cands_every_layer) {
+            if constexpr (Const::nan_n_silly_check_cands_every_layer) {
               if (ccand[ic].hasSillyValues(Const::nan_n_silly_print_bad_cands_every_layer,
                                            Const::nan_n_silly_fixup_bad_cands_every_layer,
                                            "Per layer silly check"))
@@ -673,7 +688,7 @@ namespace mkfit {
       }
     }
 
-    if (Const::nan_n_silly_check_cands_every_layer && silly_count > 0) {
+    if constexpr (Const::nan_n_silly_check_cands_every_layer && silly_count > 0) {
       m_nan_n_silly_per_layer_count += silly_count;
     }
 
@@ -699,10 +714,7 @@ namespace mkfit {
       TrackCand &cand = m_event_of_comb_cands[seed_cand_idx[ti].first][seed_cand_idx[ti].second];
       WSR_Result &w = mkfndr->m_XWsrResult[ti - itrack];
 
-      // XXXX-4 Low pT tracks can miss a barrel layer ... and should be stopped
-      const float cand_r =
-          std::hypot(mkfndr->getPar(ti - itrack, MkBase::iP, 0), mkfndr->getPar(ti - itrack, MkBase::iP, 1));
-
+      // Low pT tracks can miss a barrel layer ... and should be stopped
       dprintf("WSR Check label %d, seed %d, cand %d score %f -> wsr %d, in_gap %d\n",
               cand.label(),
               seed_cand_idx[ti].first,
@@ -711,20 +723,25 @@ namespace mkfit {
               w.m_wsr,
               w.m_in_gap);
 
-      if (layer_info.is_barrel() && cand_r < layer_info.rin()) {
-        // Fake outside so it does not get processed in FindTracks Std/CE... and
-        // create a stopped replica in barrel and original copy if there is
-        // still chance to hit endcaps.
-        dprintf("Barrel cand propagated to r=%f ... layer is %f - %f\n", cand_r, layer_info.rin(), layer_info.rout());
-
-        mkfndr->m_XHitSize[ti - itrack] = 0;
+      if (w.m_wsr == WSR_Failed) {
+        // Fake outside so it does not get processed in FindTracks BH/Std/CE.
+        // [ Should add handling of WSR_Failed there, perhaps. ]
         w.m_wsr = WSR_Outside;
 
-        tmp_cands[seed_cand_idx[ti].first - start_seed].push_back(cand);
-        if (region == TrackerInfo::Reg_Barrel) {
-          dprintf(" creating extra stopped held back candidate\n");
-          tmp_cands[seed_cand_idx[ti].first - start_seed].back().addHitIdx(-2, layer_info.layer_id(), 0);
+        if (layer_info.is_barrel()) {
+          dprintf("Barrel cand propagation failed, got to r=%f ... layer is %f - %f\n",
+                  mkfndr->radius(ti - itrack, MkBase::iP),
+                  layer_info.rin(),
+                  layer_info.rout());
+          // In barrel region, create a stopped replica. In transition region keep the original copy
+          // as there is still a chance to hit endcaps.
+          tmp_cands[seed_cand_idx[ti].first - start_seed].push_back(cand);
+          if (region == TrackerInfo::Reg_Barrel) {
+            dprintf(" creating extra stopped held back candidate\n");
+            tmp_cands[seed_cand_idx[ti].first - start_seed].back().addHitIdx(-2, layer_info.layer_id(), 0);
+          }
         }
+        // Never happens for endcap / propToZ
       } else if (w.m_wsr == WSR_Outside) {
         dprintf(" creating extra held back candidate\n");
         tmp_cands[seed_cand_idx[ti].first - start_seed].push_back(cand);
@@ -743,7 +760,7 @@ namespace mkfit {
 
     EventOfCombCandidates &eoccs = m_event_of_comb_cands;
 
-    tbb::parallel_for_each(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
+    TBB_PARALLEL_FOR_EACH(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
       if (iteration_dir == SteeringParams::IT_BkwSearch && !m_job->steering_params(region).has_bksearch_plan()) {
         printf("No backward search plan for region %d\n", region);
         return;
@@ -762,7 +779,7 @@ namespace mkfit {
       dprint("adaptiveSPT " << adaptiveSPT << " fill " << rosi.count() << "/" << eoccs.size() << " region " << region);
 
       // loop over seeds
-      tbb::parallel_for(rosi.tbb_blk_rng_std(adaptiveSPT), [&](const tbb::blocked_range<int> &seeds) {
+      TBB_PARALLEL_FOR(rosi.tbb_blk_rng_std(adaptiveSPT), [&](const tbb::blocked_range<int> &seeds) {
         auto mkfndr = g_exe_ctx.m_finders.makeOrGet();
 
         const int start_seed = seeds.begin();
@@ -801,17 +818,21 @@ namespace mkfit {
           prev_layer = curr_layer;
           curr_layer = layer_plan_it.layer();
           mkfndr->setup(prop_config,
+                        m_job->m_iter_config,
                         iter_params,
                         m_job->m_iter_config.m_layer_configs[curr_layer],
                         st_par,
                         m_job->get_mask_for_layer(curr_layer),
+                        m_event,
+                        region,
                         m_job->m_in_fwd);
-
-          dprintf("\n* Processing layer %d\n", curr_layer);
 
           const LayerOfHits &layer_of_hits = m_job->m_event_of_hits[curr_layer];
           const LayerInfo &layer_info = trk_info.layer(curr_layer);
           const FindingFoos &fnd_foos = FindingFoos::get_finding_foos(layer_info.is_barrel());
+
+          dprintf("\n* Processing layer %d\n", curr_layer);
+          mkfndr->begin_layer(layer_of_hits);
 
           int theEndCand = find_tracks_unroll_candidates(seed_cand_idx,
                                                          start_seed,
@@ -846,7 +867,11 @@ namespace mkfit {
             dcall(post_prop_print(curr_layer, mkfndr.get()));
 
             dprint("now get hit range");
-            mkfndr->selectHitIndices(layer_of_hits, end - itrack);
+
+            if (alwaysUseHitSelectionV2 || iter_params.useHitSelectionV2)
+              mkfndr->selectHitIndicesV2(layer_of_hits, end - itrack);
+            else
+              mkfndr->selectHitIndices(layer_of_hits, end - itrack);
 
             find_tracks_handle_missed_layers(
                 mkfndr.get(), layer_info, tmp_cands, seed_cand_idx, region, start_seed, itrack, end);
@@ -902,7 +927,7 @@ namespace mkfit {
               tmp_cands[is].clear();
             }
           }
-
+          mkfndr->end_layer();
         }  // end of layer loop
         mkfndr->release();
 
@@ -925,7 +950,7 @@ namespace mkfit {
 
     EventOfCombCandidates &eoccs = m_event_of_comb_cands;
 
-    tbb::parallel_for_each(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
+    TBB_PARALLEL_FOR_EACH(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
       if (iteration_dir == SteeringParams::IT_BkwSearch && !m_job->steering_params(region).has_bksearch_plan()) {
         printf("No backward search plan for region %d\n", region);
         return;
@@ -938,7 +963,7 @@ namespace mkfit {
           Config::numThreadsEvents * eoccs.size() / Config::numThreadsFinder + 1, 4, Config::numSeedsPerTask);
       dprint("adaptiveSPT " << adaptiveSPT << " fill " << rosi.count() << "/" << eoccs.size() << " region " << region);
 
-      tbb::parallel_for(rosi.tbb_blk_rng_std(adaptiveSPT), [&](const tbb::blocked_range<int> &seeds) {
+      TBB_PARALLEL_FOR(rosi.tbb_blk_rng_std(adaptiveSPT), [&](const tbb::blocked_range<int> &seeds) {
         auto cloner = g_exe_ctx.m_cloners.makeOrGet();
         auto mkfndr = g_exe_ctx.m_finders.makeOrGet();
 
@@ -970,15 +995,16 @@ namespace mkfit {
     const int n_seeds = end_seed - start_seed;
 
     std::vector<std::pair<int, int>> seed_cand_idx;
-    std::vector<UpdateIndices> seed_cand_update_idx;
+    std::vector<UpdateIndices> seed_cand_update_idx, seed_cand_overlap_idx;
     seed_cand_idx.reserve(n_seeds * params.maxCandsPerSeed);
     seed_cand_update_idx.reserve(n_seeds * params.maxCandsPerSeed);
+    seed_cand_overlap_idx.reserve(n_seeds * params.maxCandsPerSeed);
 
     std::vector<std::vector<TrackCand>> extra_cands(n_seeds);
     for (int ii = 0; ii < n_seeds; ++ii)
       extra_cands[ii].reserve(params.maxCandsPerSeed);
 
-    cloner.begin_eta_bin(&eoccs, &seed_cand_update_idx, &extra_cands, start_seed, n_seeds);
+    cloner.begin_eta_bin(&eoccs, &seed_cand_update_idx, &seed_cand_overlap_idx, &extra_cands, start_seed, n_seeds);
 
     // Loop over layers, starting from after the seed.
 
@@ -1010,19 +1036,23 @@ namespace mkfit {
       prev_layer = curr_layer;
       curr_layer = layer_plan_it.layer();
       mkfndr->setup(prop_config,
+                    m_job->m_iter_config,
                     iter_params,
                     m_job->m_iter_config.m_layer_configs[curr_layer],
                     st_par,
                     m_job->get_mask_for_layer(curr_layer),
+                    m_event,
+                    region,
                     m_job->m_in_fwd);
 
       const bool pickup_only = layer_plan_it.is_pickup_only();
 
-      dprintf("\n\n* Processing layer %d, %s\n\n", curr_layer, pickup_only ? "pickup only" : "full finding");
-
       const LayerInfo &layer_info = trk_info.layer(curr_layer);
       const LayerOfHits &layer_of_hits = m_job->m_event_of_hits[curr_layer];
       const FindingFoos &fnd_foos = FindingFoos::get_finding_foos(layer_info.is_barrel());
+
+      dprintf("\n\n* Processing layer %d, %s\n\n", curr_layer, pickup_only ? "pickup only" : "full finding");
+      mkfndr->begin_layer(layer_of_hits);
 
       const int theEndCand = find_tracks_unroll_candidates(
           seed_cand_idx, start_seed, end_seed, curr_layer, prev_layer, pickup_only, iteration_dir);
@@ -1074,11 +1104,10 @@ namespace mkfit {
 
         dprint("now get hit range");
 
-#ifdef DUMPHITWINDOW
-        mkfndr->m_event = m_event;
-#endif
-
-        mkfndr->selectHitIndices(layer_of_hits, end - itrack);
+        if (alwaysUseHitSelectionV2 || iter_params.useHitSelectionV2)
+          mkfndr->selectHitIndicesV2(layer_of_hits, end - itrack);
+        else
+          mkfndr->selectHitIndices(layer_of_hits, end - itrack);
 
         find_tracks_handle_missed_layers(
             mkfndr, layer_info, extra_cands, seed_cand_idx, region, start_seed, itrack, end);
@@ -1088,6 +1117,11 @@ namespace mkfit {
         // this requires change to propagation flags used in MkFinder::updateWithLastHit()
         // from intra-layer to inter-layer.
         // mkfndr->copyOutParErr(eoccs.refCandidates_nc(), end - itrack, true);
+
+        // For prop-to-plane propagate from the last hit, not layer center.
+        if /*constexpr*/ (Config::usePropToPlane) {
+          mkfndr->inputTracksAndHitIdx(eoccs.refCandidates(), seed_cand_idx, itrack, end, false);
+        }
 
         dprint("make new candidates");
         cloner.begin_iteration();
@@ -1101,6 +1135,9 @@ namespace mkfit {
 
       // Update loop of best candidates. CandCloner prepares the list of those
       // that need update (excluding all those with negative last hit index).
+      // This is split into two sections - candidates without overlaps and with overlaps.
+      // On CMS PU-50 the ratio of those is ~ 65 : 35 over all iterations.
+      // Note, overlap recheck is only enabled for some iterations, e.g. pixelLess.
 
       const int theEndUpdater = seed_cand_update_idx.size();
 
@@ -1109,10 +1146,47 @@ namespace mkfit {
 
         mkfndr->inputTracksAndHits(eoccs.refCandidates(), layer_of_hits, seed_cand_update_idx, itrack, end, true);
 
-        mkfndr->updateWithLoadedHit(end - itrack, fnd_foos);
+        mkfndr->updateWithLoadedHit(end - itrack, layer_of_hits, fnd_foos);
 
         // copy_out the updated track params, errors only (hit-idcs and chi2 already set)
         mkfndr->copyOutParErr(eoccs.refCandidates_nc(), end - itrack, false);
+      }
+
+      const int theEndOverlapper = seed_cand_overlap_idx.size();
+
+      for (int itrack = 0; itrack < theEndOverlapper; itrack += NN) {
+        const int end = std::min(itrack + NN, theEndOverlapper);
+
+        mkfndr->inputTracksAndHits(eoccs.refCandidates(), layer_of_hits, seed_cand_overlap_idx, itrack, end, true);
+
+        mkfndr->updateWithLoadedHit(end - itrack, layer_of_hits, fnd_foos);
+
+        mkfndr->copyOutParErr(eoccs.refCandidates_nc(), end - itrack, false);
+
+        mkfndr->inputOverlapHits(layer_of_hits, seed_cand_overlap_idx, itrack, end);
+
+        // XXXX Could also be calcChi2AndUpdate(), then copy-out would have to be done
+        // below, choosing appropriate slot (with or without the overlap hit).
+        // Probably in a dedicated MkFinder copyOutXyzz function.
+        mkfndr->chi2OfLoadedHit(end - itrack, fnd_foos);
+
+        for (int ii = itrack; ii < end; ++ii) {
+          const int fi = ii - itrack;
+          TrackCand &tc = eoccs[seed_cand_overlap_idx[ii].seed_idx][seed_cand_overlap_idx[ii].cand_idx];
+
+          // XXXX For now we DO NOT use chi2 as this was how things were done before the post-update
+          // chi2 check. To use it we should retune scoring function (might be even simpler).
+          auto chi2Ovlp = mkfndr->m_Chi2[fi];
+          if (mkfndr->m_FailFlag[fi] == 0 && chi2Ovlp >= 0.0f && chi2Ovlp <= 60.0f) {
+            auto scoreCand =
+                getScoreCand(st_par.m_track_scorer, tc, true /*penalizeTailMissHits*/, true /*inFindCandidates*/);
+            tc.addHitIdx(seed_cand_overlap_idx[ii].ovlp_idx, curr_layer, chi2Ovlp);
+            tc.incOverlapCount();
+            auto scoreCandOvlp = getScoreCand(st_par.m_track_scorer, tc, true, true);
+            if (scoreCand > scoreCandOvlp)
+              tc.popOverlap();
+          }
+        }
       }
 
       // Check if cands are sorted, as expected.
@@ -1134,7 +1208,7 @@ namespace mkfit {
         }
       }
 #endif
-
+      mkfndr->end_layer();
     }  // end of layer loop
 
     cloner.end_eta_bin();
@@ -1163,10 +1237,10 @@ namespace mkfit {
 #endif
 
   void MkBuilder::backwardFitBH() {
-    tbb::parallel_for_each(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
+    TBB_PARALLEL_FOR_EACH(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
       const RegionOfSeedIndices rosi(m_seedEtaSeparators, region);
 
-      tbb::parallel_for(rosi.tbb_blk_rng_vec(), [&](const tbb::blocked_range<int> &blk_rng) {
+      TBB_PARALLEL_FOR(rosi.tbb_blk_rng_vec(), [&](const tbb::blocked_range<int> &blk_rng) {
         auto mkfndr = g_exe_ctx.m_finders.makeOrGet();
 
         RangeOfSeedIndices rng = rosi.seed_rng(blk_rng);
@@ -1184,6 +1258,7 @@ namespace mkfit {
   void MkBuilder::fit_cands_BH(MkFinder *mkfndr, int start_cand, int end_cand, int region) {
     const SteeringParams &st_par = m_job->steering_params(region);
     const PropagationConfig &prop_config = m_job->m_trk_info.prop_config();
+    mkfndr->setup_bkfit(prop_config, st_par, m_event);
 #ifdef DEBUG_FINAL_FIT
     EventOfCombCandidates &eoccs = m_event_of_comb_cands;
     bool debug = true;
@@ -1260,7 +1335,7 @@ namespace mkfit {
   void MkBuilder::backwardFit() {
     EventOfCombCandidates &eoccs = m_event_of_comb_cands;
 
-    tbb::parallel_for_each(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
+    TBB_PARALLEL_FOR_EACH(m_job->regions_begin(), m_job->regions_end(), [&](int region) {
       const RegionOfSeedIndices rosi(m_seedEtaSeparators, region);
 
       // adaptive seeds per task based on the total estimated amount of work to divide among all threads
@@ -1268,7 +1343,7 @@ namespace mkfit {
           Config::numThreadsEvents * eoccs.size() / Config::numThreadsFinder + 1, 4, Config::numSeedsPerTask);
       dprint("adaptiveSPT " << adaptiveSPT << " fill " << rosi.count() << "/" << eoccs.size() << " region " << region);
 
-      tbb::parallel_for(rosi.tbb_blk_rng_std(adaptiveSPT), [&](const tbb::blocked_range<int> &cands) {
+      TBB_PARALLEL_FOR(rosi.tbb_blk_rng_std(adaptiveSPT), [&](const tbb::blocked_range<int> &cands) {
         auto mkfndr = g_exe_ctx.m_finders.makeOrGet();
 
         fit_cands(mkfndr.get(), cands.begin(), cands.end(), region);
@@ -1280,7 +1355,7 @@ namespace mkfit {
     EventOfCombCandidates &eoccs = m_event_of_comb_cands;
     const SteeringParams &st_par = m_job->steering_params(region);
     const PropagationConfig &prop_config = m_job->m_trk_info.prop_config();
-    mkfndr->setup_bkfit(prop_config, st_par);
+    mkfndr->setup_bkfit(prop_config, st_par, m_event);
 
     int step = NN;
     for (int icand = start_cand; icand < end_cand; icand += step) {
@@ -1304,7 +1379,6 @@ namespace mkfit {
             "sx_t/F:sy_t/F:sz_t/F:d_xy/F:d_z/F\n");
         first = false;
       }
-      mkfndr->m_event = m_event;
 #endif
 
       // input tracks

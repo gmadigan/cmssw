@@ -6,12 +6,12 @@
 #include <TTree.h>
 #include "FWCore/Framework/interface/OccurrenceForOutput.h"
 #include "DataFormats/NanoAOD/interface/FlatTable.h"
-#include "DataFormats/Provenance/interface/BranchDescription.h"
+#include "DataFormats/Provenance/interface/ProductDescription.h"
 #include "FWCore/Utilities/interface/EDGetToken.h"
 
 class TableOutputBranches {
 public:
-  TableOutputBranches(const edm::BranchDescription *desc, const edm::EDGetToken &token)
+  TableOutputBranches(const edm::ProductDescription *desc, const edm::EDGetToken &token)
       : m_token(token), m_extension(DontKnowYetIfMainOrExtension), m_branchesBooked(false) {
     if (desc->className() != "nanoaod::FlatTable")
       throw cms::Exception("Configuration", "NanoAODOutputModule can only write out nanoaod::FlatTable objects");
@@ -42,12 +42,13 @@ private:
         : name(aname), title(atitle), rootTypeCode(rootType), branch(branchptr) {}
   };
   TBranch *m_counterBranch = nullptr;
-  std::vector<NamedBranchPtr> m_int8Branches;
   std::vector<NamedBranchPtr> m_uint8Branches;
   std::vector<NamedBranchPtr> m_int16Branches;
   std::vector<NamedBranchPtr> m_uint16Branches;
   std::vector<NamedBranchPtr> m_int32Branches;
   std::vector<NamedBranchPtr> m_uint32Branches;
+  std::vector<NamedBranchPtr> m_int64Branches;
+  std::vector<NamedBranchPtr> m_uint64Branches;
   std::vector<NamedBranchPtr> m_floatBranches;
   std::vector<NamedBranchPtr> m_doubleBranches;
   bool m_branchesBooked;

@@ -1,10 +1,10 @@
-// ----------------------------------------------------------------------------------------------------------------
-// Basic example ROOT script for making tracking performance plots using the ntuples produced by L1TrackNtupleMaker.cc
+// --------------------------------------------------------------------------------------------------------
+// ROOT script for making tracking performance plots using the ntuples produced by L1TrackNtupleMaker.cc
 //
-// e.g. in ROOT do: .L L1TrackNtuplePlot.C++, L1TrackNtuplePlot("TTbar_PU200_hybrid")
+// e.g. in ROOT do: .L L1TrackNtuplePlot.C++, L1TrackNtuplePlot("L1TrkNtuple")
 //
 // By Louise Skinnari, June 2013
-// ----------------------------------------------------------------------------------------------------------------
+// --------------------------------------------------------------------------------------------------------
 
 #include "TROOT.h"
 #include "TStyle.h"
@@ -54,7 +54,7 @@ void L1TrackNtuplePlot(TString type,
                        float TP_minPt = 2.0,
                        float TP_maxPt = 100.0,
                        float TP_maxEta = 2.4,
-                       float TP_maxDxy = 1.0,
+                       float TP_maxLxy = 1.0,
                        float TP_maxD0 = 1.0,
                        bool doDetailedPlots = false) {
   // type:              this is the name of the input file you want to process (minus ".root" extension)
@@ -68,13 +68,16 @@ void L1TrackNtuplePlot(TString type,
 
   // TP_select_injet: only look at TPs that are within a jet with pt > 30 GeV (==1) or within a jet with pt > 100 GeV (==2), >200 GeV (==3) or all TPs (==0)
 
-  //--  N.B. For standard displaced tracking plots, set TP_minPt=3.0, TP_maxEta=2.0, TP_maxDxy=10.0,
+  //--  N.B. For standard displaced tracking plots, set TP_minPt=3.0, TP_maxEta=2.0, TP_maxLxy=10.0,
   //--  TO_maxD0=10.0, doDetailedPlots=true. (Efficiency plots vs eta also usually made for d0 < 5).
 
   gROOT->SetBatch();
   gErrorIgnoreLevel = kWarning;
 
   SetPlotStyle();
+
+  cout.setf(ios::fixed);
+  cout.precision(2);
 
   // ----------------------------------------------------------------------------------------------------------------
   // define input options
@@ -125,7 +128,8 @@ void L1TrackNtuplePlot(TString type,
   int ntp_pt2 = 0;
   int ntp_pt3 = 0;
   int ntp_pt10 = 0;
-
+  int ntrk_genuine_pt2 = 0;
+  int ntp_nmatch = 0;
   // ----------------------------------------------------------------------------------------------------------------
   // read ntuples
   TChain* tree = new TChain("L1TrackNtuple" + treeName + "/eventTree");
@@ -144,7 +148,7 @@ void L1TrackNtuplePlot(TString type,
   vector<float>* tp_pt;
   vector<float>* tp_eta;
   vector<float>* tp_phi;
-  vector<float>* tp_dxy;
+  vector<float>* tp_lxy;
   vector<float>* tp_z0;
   vector<float>* tp_d0;
   vector<int>* tp_pdgid;
@@ -162,8 +166,11 @@ void L1TrackNtuplePlot(TString type,
   vector<float>* matchtrk_d0;
   vector<float>* matchtrk_z0;
   vector<float>* matchtrk_chi2;
+  vector<float>* matchtrk_chi2_dof;
   vector<float>* matchtrk_chi2rphi;
+  vector<float>* matchtrk_chi2rphi_dof;
   vector<float>* matchtrk_chi2rz;
+  vector<float>* matchtrk_chi2rz_dof;
   vector<int>* matchtrk_nstub;
   vector<int>* matchtrk_lhits;
   vector<int>* matchtrk_dhits;
@@ -178,8 +185,11 @@ void L1TrackNtuplePlot(TString type,
   vector<float>* trk_eta;
   vector<float>* trk_phi;
   vector<float>* trk_chi2;
+  vector<float>* trk_chi2_dof;
   vector<float>* trk_chi2rphi;
+  vector<float>* trk_chi2rphi_dof;
   vector<float>* trk_chi2rz;
+  vector<float>* trk_chi2rz_dof;
   vector<int>* trk_nstub;
   vector<int>* trk_lhits;
   vector<int>* trk_dhits;
@@ -196,7 +206,7 @@ void L1TrackNtuplePlot(TString type,
   TBranch* b_tp_pt;
   TBranch* b_tp_eta;
   TBranch* b_tp_phi;
-  TBranch* b_tp_dxy;
+  TBranch* b_tp_lxy;
   TBranch* b_tp_z0;
   TBranch* b_tp_d0;
   TBranch* b_tp_pdgid;
@@ -213,8 +223,11 @@ void L1TrackNtuplePlot(TString type,
   TBranch* b_matchtrk_d0;
   TBranch* b_matchtrk_z0;
   TBranch* b_matchtrk_chi2;
+  TBranch* b_matchtrk_chi2_dof;
   TBranch* b_matchtrk_chi2rphi;
+  TBranch* b_matchtrk_chi2rphi_dof;
   TBranch* b_matchtrk_chi2rz;
+  TBranch* b_matchtrk_chi2rz_dof;
   TBranch* b_matchtrk_nstub;
   TBranch* b_matchtrk_lhits;
   TBranch* b_matchtrk_dhits;
@@ -228,8 +241,11 @@ void L1TrackNtuplePlot(TString type,
   TBranch* b_trk_eta;
   TBranch* b_trk_phi;
   TBranch* b_trk_chi2;
+  TBranch* b_trk_chi2_dof;
   TBranch* b_trk_chi2rphi;
+  TBranch* b_trk_chi2rphi_dof;
   TBranch* b_trk_chi2rz;
+  TBranch* b_trk_chi2rz_dof;
   TBranch* b_trk_nstub;
   TBranch* b_trk_lhits;
   TBranch* b_trk_dhits;
@@ -246,7 +262,7 @@ void L1TrackNtuplePlot(TString type,
   tp_pt = 0;
   tp_eta = 0;
   tp_phi = 0;
-  tp_dxy = 0;
+  tp_lxy = 0;
   tp_z0 = 0;
   tp_d0 = 0;
   tp_pdgid = 0;
@@ -263,8 +279,11 @@ void L1TrackNtuplePlot(TString type,
   matchtrk_d0 = 0;
   matchtrk_z0 = 0;
   matchtrk_chi2 = 0;
+  matchtrk_chi2_dof = 0;
   matchtrk_chi2rphi = 0;
+  matchtrk_chi2rphi_dof = 0;
   matchtrk_chi2rz = 0;
+  matchtrk_chi2rz_dof = 0;
   matchtrk_nstub = 0;
   matchtrk_lhits = 0;
   matchtrk_dhits = 0;
@@ -278,8 +297,11 @@ void L1TrackNtuplePlot(TString type,
   trk_eta = 0;
   trk_phi = 0;
   trk_chi2 = 0;
+  trk_chi2_dof = 0;
   trk_chi2rphi = 0;
+  trk_chi2rphi_dof = 0;
   trk_chi2rz = 0;
+  trk_chi2rz_dof = 0;
   trk_nstub = 0;
   trk_lhits = 0;
   trk_dhits = 0;
@@ -296,7 +318,7 @@ void L1TrackNtuplePlot(TString type,
   tree->SetBranchAddress("tp_pt", &tp_pt, &b_tp_pt);
   tree->SetBranchAddress("tp_eta", &tp_eta, &b_tp_eta);
   tree->SetBranchAddress("tp_phi", &tp_phi, &b_tp_phi);
-  tree->SetBranchAddress("tp_dxy", &tp_dxy, &b_tp_dxy);
+  tree->SetBranchAddress("tp_lxy", &tp_lxy, &b_tp_lxy);
   tree->SetBranchAddress("tp_z0", &tp_z0, &b_tp_z0);
   tree->SetBranchAddress("tp_d0", &tp_d0, &b_tp_d0);
   tree->SetBranchAddress("tp_pdgid", &tp_pdgid, &b_tp_pdgid);
@@ -319,8 +341,11 @@ void L1TrackNtuplePlot(TString type,
     tree->SetBranchAddress("loosematchtrk_d0", &matchtrk_d0, &b_matchtrk_d0);
     tree->SetBranchAddress("loosematchtrk_z0", &matchtrk_z0, &b_matchtrk_z0);
     tree->SetBranchAddress("loosematchtrk_chi2", &matchtrk_chi2, &b_matchtrk_chi2);
+    tree->SetBranchAddress("loosematchtrk_chi2_dof", &matchtrk_chi2_dof, &b_matchtrk_chi2_dof);
     tree->SetBranchAddress("loosematchtrk_chi2rphi", &matchtrk_chi2rphi, &b_matchtrk_chi2rphi);
+    tree->SetBranchAddress("loosematchtrk_chi2rphi_dof", &matchtrk_chi2rphi_dof, &b_matchtrk_chi2rphi_dof);
     tree->SetBranchAddress("loosematchtrk_chi2rz", &matchtrk_chi2rz, &b_matchtrk_chi2rz);
+    tree->SetBranchAddress("loosematchtrk_chi2rz_dof", &matchtrk_chi2rz_dof, &b_matchtrk_chi2rz_dof);
     tree->SetBranchAddress("loosematchtrk_nstub", &matchtrk_nstub, &b_matchtrk_nstub);
     tree->SetBranchAddress("loosematchtrk_seed", &matchtrk_seed, &b_matchtrk_seed);
     tree->SetBranchAddress("loosematchtrk_hitpattern", &matchtrk_hitpattern, &b_matchtrk_hitpattern);
@@ -336,8 +361,11 @@ void L1TrackNtuplePlot(TString type,
     tree->SetBranchAddress("matchtrk_d0", &matchtrk_d0, &b_matchtrk_d0);
     tree->SetBranchAddress("matchtrk_z0", &matchtrk_z0, &b_matchtrk_z0);
     tree->SetBranchAddress("matchtrk_chi2", &matchtrk_chi2, &b_matchtrk_chi2);
+    tree->SetBranchAddress("matchtrk_chi2_dof", &matchtrk_chi2_dof, &b_matchtrk_chi2_dof);
     tree->SetBranchAddress("matchtrk_chi2rphi", &matchtrk_chi2rphi, &b_matchtrk_chi2rphi);
+    tree->SetBranchAddress("matchtrk_chi2rphi_dof", &matchtrk_chi2rphi_dof, &b_matchtrk_chi2rphi_dof);
     tree->SetBranchAddress("matchtrk_chi2rz", &matchtrk_chi2rz, &b_matchtrk_chi2rz);
+    tree->SetBranchAddress("matchtrk_chi2rz_dof", &matchtrk_chi2rz_dof, &b_matchtrk_chi2rz_dof);
     tree->SetBranchAddress("matchtrk_nstub", &matchtrk_nstub, &b_matchtrk_nstub);
     tree->SetBranchAddress("matchtrk_lhits", &matchtrk_lhits, &b_matchtrk_lhits);
     tree->SetBranchAddress("matchtrk_dhits", &matchtrk_dhits, &b_matchtrk_dhits);
@@ -354,8 +382,11 @@ void L1TrackNtuplePlot(TString type,
   tree->SetBranchAddress("trk_eta", &trk_eta, &b_trk_eta);
   tree->SetBranchAddress("trk_phi", &trk_phi, &b_trk_phi);
   tree->SetBranchAddress("trk_chi2", &trk_chi2, &b_trk_chi2);
+  tree->SetBranchAddress("trk_chi2_dof", &trk_chi2_dof, &b_trk_chi2_dof);
   tree->SetBranchAddress("trk_chi2rphi", &trk_chi2rphi, &b_trk_chi2rphi);
+  tree->SetBranchAddress("trk_chi2rphi_dof", &trk_chi2rphi_dof, &b_trk_chi2rphi_dof);
   tree->SetBranchAddress("trk_chi2rz", &trk_chi2rz, &b_trk_chi2rz);
+  tree->SetBranchAddress("trk_chi2rz_dof", &trk_chi2rz_dof, &b_trk_chi2rz_dof);
   tree->SetBranchAddress("trk_nstub", &trk_nstub, &b_trk_nstub);
   tree->SetBranchAddress("trk_lhits", &trk_lhits, &b_trk_lhits);
   tree->SetBranchAddress("trk_dhits", &trk_dhits, &b_trk_dhits);
@@ -994,7 +1025,6 @@ void L1TrackNtuplePlot(TString type,
   // ----------------------------------------------------------------------------------------------------------------
 
   int nevt = tree->GetEntries();
-  cout << "number of events = " << nevt << endl;
 
   // ----------------------------------------------------------------------------------------------------------------
   // event loop
@@ -1041,7 +1071,7 @@ void L1TrackNtuplePlot(TString type,
     vector<unsigned int> nTrksPerSector_pt3(9, 0);
     vector<unsigned int> nTrksPerSector_pt4(9, 0);
 
-    for (int it = 0; it < (int)trk_pt->size(); it++) {
+    for (int it = 0; it < (int)trk_pt->size(); it++) {  // Loop reco tracks
       // ----------------------------------------------------------------------------------------------------------------
       // track properties
 
@@ -1051,13 +1081,12 @@ void L1TrackNtuplePlot(TString type,
       h_trk_eta->Fill(trk_eta->at(it));
 
       // fill all trk chi2 & chi2/dof histograms, including for chi2 r-phi and chi2 r-z
-      int ndof = 2 * trk_nstub->at(it) - 4;
       float chi2 = trk_chi2->at(it);
-      float chi2dof = (float)chi2 / ndof;
+      float chi2dof = trk_chi2_dof->at(it);
       float chi2rphi = trk_chi2rphi->at(it);
-      float chi2rphidof = (float)chi2rphi / ndof;
+      float chi2rphidof = trk_chi2rphi_dof->at(it);
       float chi2rz = trk_chi2rz->at(it);
-      float chi2rzdof = (float)chi2rz / ndof;
+      float chi2rzdof = trk_chi2rz_dof->at(it);
 
       // create overflow bins by restricting range of chi2
       int chi2Overflow = 100;
@@ -1111,9 +1140,8 @@ void L1TrackNtuplePlot(TString type,
         continue;
 
       // Uncomment these cuts to see effect on rate & fake rate.
-      //int ndof = 2*trk_nstub->at(it)-4;
       //if (trk_chi2->at(it) > L1Tk_maxChi2) continue;
-      //if (trk_chi2->at(it)/ndof > L1Tk_maxChi2dof) continue;
+      //if (trk_chi2_dof->at(it) > L1Tk_maxChi2dof) continue;
       //if (trk_nstub->at(it) < L1Tk_minNstub) continue;
 
       // Tracklet & Hybrid have 9 sectors, but TMTT has 18 (with sectors 0 & 1 in nonant 0 etc).
@@ -1130,6 +1158,7 @@ void L1TrackNtuplePlot(TString type,
         ntrkevt_pt2++;
         h_trk_all_vspt->Fill(trk_pt->at(it));
         if (trk_genuine->at(it) == 1) {
+          ntrk_genuine_pt2++;
           ntrkevt_genuine_pt2++;
           h_trk_genuine_vspt->Fill(trk_pt->at(it));
         } else
@@ -1176,7 +1205,7 @@ void L1TrackNtuplePlot(TString type,
           h_trk_tracklet_hits->Fill(std::abs(trk_eta->at(it)), layer);  // ...fill this bin with the layer of the track.
         }
       }
-    }
+    }  // End loop reco tracks
 
     h_ntrk_pt2->Fill(ntrkevt_pt2);
     h_ntrk_pt3->Fill(ntrkevt_pt3);
@@ -1192,7 +1221,7 @@ void L1TrackNtuplePlot(TString type,
     h_ntrkPerSector_pt4->Fill(*std::max_element(nTrksPerSector_pt4.begin(), nTrksPerSector_pt4.end()));
 
     // ----------------------------------------------------------------------------------------------------------------
-    // tracking particle loop
+    // Loop tracking particles
     for (int it = 0; it < (int)tp_pt->size(); it++) {
       // only look at TPs in (ttbar) jets ?
       if (TP_select_injet > 0) {
@@ -1211,7 +1240,7 @@ void L1TrackNtuplePlot(TString type,
       }
 
       // kinematic cuts
-      if (std::abs(tp_dxy->at(it)) > TP_maxDxy)
+      if (std::abs(tp_lxy->at(it)) > TP_maxLxy)
         continue;
       if (std::abs(tp_d0->at(it)) > TP_maxD0)
         continue;
@@ -1229,8 +1258,10 @@ void L1TrackNtuplePlot(TString type,
           h_tp_vspt->Fill(tp_pt->at(it));
           // duplicate rate
           if (tp_nmatch->at(it) > 1) {
-            for (int inm = 1; inm < tp_nmatch->at(it); inm++)
+            for (int inm = 1; inm < tp_nmatch->at(it); inm++) {  // N.B. Loop doesn't start at zero.
+              ntp_nmatch++;
               h_trk_duplicate_vspt->Fill(matchtrk_pt->at(it));
+            }
           }
         }
         if (tp_pt->at(it) > 3.0)
@@ -1319,13 +1350,12 @@ void L1TrackNtuplePlot(TString type,
       // ----------------------------------------------------------------------------------------------------------------
       // fill matchtrk chi2 & chi2/dof histograms before making chi2 cut
 
-      int ndof = 2 * matchtrk_nstub->at(it) - 4;
       float chi2 = matchtrk_chi2->at(it);
-      float chi2dof = (float)chi2 / ndof;
+      float chi2dof = matchtrk_chi2_dof->at(it);
       float chi2rphi = matchtrk_chi2rphi->at(it);
-      float chi2rphidof = (float)chi2rphi / ndof;
+      float chi2rphidof = matchtrk_chi2rphi_dof->at(it);
       float chi2rz = matchtrk_chi2rz->at(it);
-      float chi2rzdof = (float)chi2rz / ndof;
+      float chi2rzdof = matchtrk_chi2rz_dof->at(it);
 
       // create overflow bins by restricting range of chi2
       int chi2Overflow = 100;
@@ -1392,7 +1422,7 @@ void L1TrackNtuplePlot(TString type,
       // cut on chi2?
       if (matchtrk_chi2->at(it) > L1Tk_maxChi2)
         continue;
-      if (matchtrk_chi2->at(it) / ndof > L1Tk_maxChi2dof)
+      if (matchtrk_chi2_dof->at(it) > L1Tk_maxChi2dof)
         continue;
 
       // use tight quality cut selection?
@@ -3609,10 +3639,18 @@ void L1TrackNtuplePlot(TString type,
     c.SaveAs(DIR + type + "_trk_pt.pdf");
   }
 
+  // Sample z0 resolution at a couple of rapidity points.
+  float etaSample1 = h2_resVsEta_z0_68->GetXaxis()->GetBinCenter(1);
+  float etaSample2 = h2_resVsEta_z0_68->GetXaxis()->GetBinCenter(0.8 * nETARANGE);
+  float z0ResSample1 = h2_resVsEta_z0_68->GetBinContent(1);
+  float z0ResSample2 = h2_resVsEta_z0_68->GetBinContent(0.8 * nETARANGE);
+
   fout->Close();
 
   // ---------------------------------------------------------------------------------------------------------
   //some printouts
+
+  cout << "number of events = " << nevt << endl;
 
   float k = (float)n_match_eta1p0;
   float N = (float)n_all_eta1p0;
@@ -3667,7 +3705,20 @@ void L1TrackNtuplePlot(TString type,
   cout << "# tracks/event (no pt cut)= " << (float)ntrk / nevt << endl;
   cout << "# tracks/event (pt > " << std::max(TP_minPt, 2.0f) << ") = " << (float)ntrk_pt2 / nevt << endl;
   cout << "# tracks/event (pt > 3.0) = " << (float)ntrk_pt3 / nevt << endl;
-  cout << "# tracks/event (pt > 10.0) = " << (float)ntrk_pt10 / nevt << endl;
+  cout << "# tracks/event (pt > 10.0) = " << (float)ntrk_pt10 / nevt << endl << endl;
+
+  // fake track rate
+  if (ntrk_genuine_pt2 > 0) {
+    cout << "Percentage fake tracks (pt > " << std::max(TP_minPt, 2.0f)
+         << ") = " << 100. * (1. - float(ntrk_genuine_pt2) / float(ntrk_pt2)) << "%" << endl;
+    cout << "Percentage duplicate tracks (pt > " << std::max(TP_minPt, 2.0f)
+         << ")= " << 100. * float(ntp_nmatch) / float(ntrk_pt2) << "%" << endl
+         << endl;
+  }
+
+  // z0 resolution
+  cout << "z0 resolution = " << z0ResSample1 << "cm at |eta| = " << etaSample1 << endl;
+  cout << "z0 resolution = " << z0ResSample2 << "cm at |eta| = " << etaSample2 << endl;
 }
 
 void SetPlotStyle() {

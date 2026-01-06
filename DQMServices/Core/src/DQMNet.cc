@@ -1,14 +1,10 @@
 #include "DQMServices/Core/interface/DQMNet.h"
 #include "classlib/iobase/InetServerSocket.h"
 #include "classlib/iobase/LocalServerSocket.h"
-#include "classlib/iobase/Filename.h"
 #include "classlib/sysapi/InetSocket.h"  // for completing InetAddress
-#include "classlib/utils/TimeInfo.h"
-#include "classlib/utils/StringList.h"
-#include "classlib/utils/StringFormat.h"
-#include "classlib/utils/StringOps.h"
 #include "classlib/utils/SystemError.h"
 #include "classlib/utils/Regexp.h"
+#include <fmt/format.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -42,7 +38,7 @@ namespace dqm {
     static const int STATUS_OK = 100;  //< Test was succesful.
     static const int WARNING = 200;    //< Test had some problems.
     static const int ERROR = 300;      //< Test has failed.
-  }                                    // namespace qstatus
+  }  // namespace qstatus
 }  // namespace dqm
 
 //////////////////////////////////////////////////////////////////////
@@ -329,6 +325,10 @@ DQMNet::reinstateObject(DQMStore *store, Object &o)
 
  case DQM_PROP_TYPE_TH2I:
     obj = store->book2I(name, dynamic_cast<TH2I *>(o.object));
+    break;
+
+  case DQM_PROP_TYPE_TH2Poly:
+    obj = store->book2DPoly(name, dynamic_cast<TH2Poly *>(o.object));
     break;
 
   case DQM_PROP_TYPE_TH3F:
@@ -832,8 +832,8 @@ bool DQMNet::onPeerConnect(IOSelectEvent *ev) {
   if (auto *inet = dynamic_cast<InetSocket *>(s)) {
     InetAddress peeraddr = inet->peername();
     InetAddress myaddr = inet->sockname();
-    p->peeraddr = StringFormat("%1:%2").arg(peeraddr.hostname()).arg(peeraddr.port()).value();
-    localaddr = StringFormat("%1:%2").arg(myaddr.hostname()).arg(myaddr.port()).value();
+    p->peeraddr = fmt::format("{}:{}", peeraddr.hostname(), peeraddr.port());
+    localaddr = fmt::format("{}:{}", myaddr.hostname(), myaddr.port());
   } else if (auto *local = dynamic_cast<LocalSocket *>(s)) {
     p->peeraddr = local->peername().path();
     localaddr = local->sockname().path();
@@ -864,9 +864,8 @@ bool DQMNet::onPeerConnect(IOSelectEvent *ev) {
 bool DQMNet::onLocalNotify(IOSelectEvent *ev) {
   // Discard the data in the pipe, we care only about the wakeup.
   try {
-    IOSize sz;
     unsigned char buf[1024];
-    while ((sz = ev->source->read(buf, sizeof(buf))))
+    while ((ev->source->read(buf, sizeof(buf))))
       ;
   } catch (Error &e) {
     auto *next = dynamic_cast<SystemError *>(e.next());
@@ -1130,7 +1129,7 @@ void DQMNet::run() {
 
           InetAddress peeraddr = ((InetSocket *)s)->peername();
           InetAddress myaddr = ((InetSocket *)s)->sockname();
-          p->peeraddr = StringFormat("%1:%2").arg(peeraddr.hostname()).arg(peeraddr.port()).value();
+          p->peeraddr = fmt::format("{}:{}", peeraddr.hostname(), peeraddr.port());
           p->mask = IORead | IOWrite | IOUrgent;
           p->update = ap->update;
           p->automatic = ap;
@@ -1213,7 +1212,7 @@ DQMBasicNet::DQMBasicNet(const std::string &appname /* = "" */) : DQMImplNet<DQM
 }
 
 /// Give a hint of how much capacity to allocate for local objects.
-void DQMBasicNet::reserveLocalSpace(uint32_t size) { local_->objs.resize(size); }
+void DQMBasicNet::reserveLocalSpace(uint32_t size) { local_->objs.reserve(size); }
 
 /// Update the network cache for an object.  The caller must call
 /// sendLocalChanges() later to push out the changes.

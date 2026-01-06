@@ -3,7 +3,7 @@ import sys
 
 process = cms.Process("READ")
 
-process.source = cms.Source("PoolSource", fileNames = cms.untracked.vstring("file:"+sys.argv[2]))
+process.source = cms.Source("PoolSource", fileNames = cms.untracked.vstring("file:"+sys.argv[1]))
 process.maxEvents.input = 1
 
 process.testReadFEDRawDataCollection = cms.EDAnalyzer("TestReadFEDRawDataCollection",
@@ -13,7 +13,8 @@ process.testReadFEDRawDataCollection = cms.EDAnalyzer("TestReadFEDRawDataCollect
 )
 
 process.out = cms.OutputModule("PoolOutputModule",
-    fileName = cms.untracked.string('testFEDRawDataCollection2.root')
+    fileName = cms.untracked.string('testFEDRawDataCollection2.root'),
+    fastCloning = cms.untracked.bool(False)
 )
 
 process.path = cms.Path(process.testReadFEDRawDataCollection)

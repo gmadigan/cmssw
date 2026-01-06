@@ -10,7 +10,7 @@
 #include "G4PhaseSpaceDecayChannel.hh"
 #include "G4ProcessManager.hh"
 #include "G4ParticleDefinition.hh"
-#include "G4SystemOfUnits.hh"
+#include <CLHEP/Units/SystemOfUnits.h>
 
 #include "SimG4Core/CustomPhysics/interface/CMSSIMP.h"
 #include "SimG4Core/CustomPhysics/interface/CMSAntiSIMP.h"
@@ -51,7 +51,7 @@ void CustomParticleFactory::loadCustomParticles(const std::string &filePath) {
   G4ParticleTable *theParticleTable = G4ParticleTable::GetParticleTable();
   while (getline(configFile, line)) {
     line.erase(0, line.find_first_not_of(" \t"));  // Remove leading whitespace.
-    if (line.length() == 0 || line.at(0) == '#') {
+    if (line.empty() || line.at(0) == '#') {
       continue;
     }  // Skip blank lines and comments.
     // The mass table begins with a line containing "BLOCK MASS"
@@ -97,8 +97,8 @@ void CustomParticleFactory::addCustomParticle(int pdgCode, double mass, const st
   }
 
   if (CustomPDGParser::s_isSIMP(pdgCode)) {
-    CMSSIMP *simp = CMSSIMP::Definition(mass * GeV);
-    CMSAntiSIMP *antisimp = CMSAntiSIMP::Definition(mass * GeV);
+    CMSSIMP *simp = CMSSIMP::Definition(mass * CLHEP::GeV);
+    CMSAntiSIMP *antisimp = CMSAntiSIMP::Definition(mass * CLHEP::GeV);
     m_particles.push_back(simp);
     m_particles.push_back(antisimp);
     return;
@@ -255,7 +255,7 @@ void CustomParticleFactory::getMassTable(std::ifstream *configFile) {
   // This should be compatible IMO to SLHA
   while (getline(*configFile, line)) {
     line.erase(0, line.find_first_not_of(" \t"));  // remove leading whitespace
-    if (line.length() == 0 || line.at(0) == '#')
+    if (line.empty() || line.at(0) == '#')
       continue;  // skip blank lines and comments
     if (ToLower(line).find("block") < line.npos) {
       edm::LogInfo("SimG4CoreCustomPhysics") << "CustomParticleFactory: Finished the Mass Table ";
@@ -302,7 +302,7 @@ void CustomParticleFactory::getMassTable(std::ifstream *configFile) {
       }
       if (sign == -1 && pdgId != 25 && pdgId != 35 && pdgId != 36 && pdgId != 37 && pdgId != 1000039) {
         tmp = "anti_" + name;
-        if (nullptr != theParticleTable->FindParticle(-pdgId)) {
+        if (theParticleTable->FindParticle(-pdgId) == nullptr) {
           edm::LogVerbatim("SimG4CoreCustomPhysics")
               << "CustomParticleFactory: Calling addCustomParticle for antiparticle with pdgId: " << -pdgId << ", mass "
               << mass << " GeV, name " << tmp;
@@ -348,7 +348,7 @@ G4DecayTable *CustomParticleFactory::getDecayTable(std::ifstream *configFile, in
 
   while (getline(*configFile, line)) {
     line.erase(0, line.find_first_not_of(" \t"));  // remove leading whitespace
-    if (line.length() == 0)
+    if (line.empty())
       continue;  // skip blank lines
     if (line.at(0) == '#' && ToLower(line).find("br") < line.npos && ToLower(line).find("nda") < line.npos)
       continue;  // skip a comment of the form:  # BR  NDA  ID1  ID2

@@ -8,13 +8,12 @@
 #
 #____________________________________________________________
 
-from __future__ import print_function
 from builtins import range
 import sys
 import math
 import subprocess
 from array import array
-from ROOT import *
+from ROOT import TCanvas, TFile, TGraphErrors
 
 def main():
 

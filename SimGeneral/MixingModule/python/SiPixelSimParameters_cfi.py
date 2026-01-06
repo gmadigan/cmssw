@@ -50,7 +50,9 @@ SiPixelSimBlock = cms.PSet(
     KillBadFEDChannels = cms.bool(False),
     UseReweighting = cms.bool(False),
     applyLateReweighting = cms.bool(False),
+    usePixelExtraLiteFormat = cms.bool(False),
     store_SimHitEntryExitPoints = cms.bool(False),
+    store_SimHitEntryExitPointsLite = cms.bool(False),
     PrintClusters = cms.bool(False),
     PrintTemplates = cms.bool(False),
     DoPixelAging = cms.bool(False),
@@ -120,10 +122,8 @@ from Configuration.Eras.Modifier_phase1Pixel_cff import phase1Pixel
 phase1Pixel.toModify( SiPixelSimBlock, func=_modifyPixelDigitizerForPhase1Pixel )
 
 # use Label 'forDigitizer' for years >= 2018
-from CalibTracker.SiPixelESProducers.SiPixelQualityESProducer_cfi import siPixelQualityESProducer
 from Configuration.Eras.Modifier_run2_SiPixel_2018_cff import run2_SiPixel_2018
-run2_SiPixel_2018.toModify(siPixelQualityESProducer,siPixelQualityLabel = 'forDigitizer',)
-run2_SiPixel_2018.toModify(SiPixelSimBlock, SiPixelQualityLabel = 'forDigitizer',)
+run2_SiPixel_2018.toModify(SiPixelSimBlock, SiPixelQualityLabel = 'forDigitizer')
 
 # change the digitizer threshold for Run3
 # - new layer1 installed: expected improvement in timing alignment of L1 and L2
@@ -138,6 +138,7 @@ premix_stage1.toModify(SiPixelSimBlock,
     AddNoisyPixels = False,
     AddPixelInefficiency = False, #done in second step
     KillBadFEDChannels = False, #done in second step
+    killModules = False #done in second step
 )
 
 # Threshold in electrons are the Official CRAFT09 numbers:

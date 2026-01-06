@@ -19,6 +19,8 @@
 #include "FWCore/Framework/interface/limited/EDAnalyzerBase.h"
 #include "FWCore/Framework/interface/limited/OutputModuleBase.h"
 
+#include "FWCore/ServiceRegistry/interface/ModuleConsumesInfo.h"
+
 #include <type_traits>
 
 namespace edm {
@@ -123,32 +125,32 @@ namespace edm {
   WorkerT<T>::~WorkerT() {}
 
   template <typename T>
-  bool WorkerT<T>::wantsProcessBlocks() const {
+  bool WorkerT<T>::wantsProcessBlocks() const noexcept {
     return module_->wantsProcessBlocks();
   }
 
   template <typename T>
-  bool WorkerT<T>::wantsInputProcessBlocks() const {
+  bool WorkerT<T>::wantsInputProcessBlocks() const noexcept {
     return module_->wantsInputProcessBlocks();
   }
 
   template <typename T>
-  bool WorkerT<T>::wantsGlobalRuns() const {
+  bool WorkerT<T>::wantsGlobalRuns() const noexcept {
     return module_->wantsGlobalRuns();
   }
 
   template <typename T>
-  bool WorkerT<T>::wantsGlobalLuminosityBlocks() const {
+  bool WorkerT<T>::wantsGlobalLuminosityBlocks() const noexcept {
     return module_->wantsGlobalLuminosityBlocks();
   }
 
   template <typename T>
-  bool WorkerT<T>::wantsStreamRuns() const {
+  bool WorkerT<T>::wantsStreamRuns() const noexcept {
     return module_->wantsStreamRuns();
   }
 
   template <typename T>
-  bool WorkerT<T>::wantsStreamLuminosityBlocks() const {
+  bool WorkerT<T>::wantsStreamLuminosityBlocks() const noexcept {
     return module_->wantsStreamLuminosityBlocks();
   }
 
@@ -203,43 +205,41 @@ namespace edm {
   }
 
   template <typename T>
-  inline void WorkerT<T>::implDoAcquire(EventTransitionInfo const&,
-                                        ModuleCallingContext const*,
-                                        WaitingTaskWithArenaHolder&) {}
+  inline void WorkerT<T>::implDoAcquire(EventTransitionInfo const&, ModuleCallingContext const*, WaitingTaskHolder&&) {}
 
   template <>
   inline void WorkerT<global::EDProducerBase>::implDoAcquire(EventTransitionInfo const& info,
                                                              ModuleCallingContext const* mcc,
-                                                             WaitingTaskWithArenaHolder& holder) {
-    module_->doAcquire(info, activityRegistry(), mcc, holder);
+                                                             WaitingTaskHolder&& holder) {
+    module_->doAcquire(info, activityRegistry(), mcc, std::move(holder));
   }
 
   template <>
   inline void WorkerT<global::EDFilterBase>::implDoAcquire(EventTransitionInfo const& info,
                                                            ModuleCallingContext const* mcc,
-                                                           WaitingTaskWithArenaHolder& holder) {
-    module_->doAcquire(info, activityRegistry(), mcc, holder);
+                                                           WaitingTaskHolder&& holder) {
+    module_->doAcquire(info, activityRegistry(), mcc, std::move(holder));
   }
 
   template <>
   inline void WorkerT<global::OutputModuleBase>::implDoAcquire(EventTransitionInfo const& info,
                                                                ModuleCallingContext const* mcc,
-                                                               WaitingTaskWithArenaHolder& holder) {
-    module_->doAcquire(info, activityRegistry(), mcc, holder);
+                                                               WaitingTaskHolder&& holder) {
+    module_->doAcquire(info, activityRegistry(), mcc, std::move(holder));
   }
 
   template <>
   inline void WorkerT<stream::EDProducerAdaptorBase>::implDoAcquire(EventTransitionInfo const& info,
                                                                     ModuleCallingContext const* mcc,
-                                                                    WaitingTaskWithArenaHolder& holder) {
-    module_->doAcquire(info, activityRegistry(), mcc, holder);
+                                                                    WaitingTaskHolder&& holder) {
+    module_->doAcquire(info, activityRegistry(), mcc, std::move(holder));
   }
 
   template <>
   inline void WorkerT<stream::EDFilterAdaptorBase>::implDoAcquire(EventTransitionInfo const& info,
                                                                   ModuleCallingContext const* mcc,
-                                                                  WaitingTaskWithArenaHolder& holder) {
-    module_->doAcquire(info, activityRegistry(), mcc, holder);
+                                                                  WaitingTaskHolder&& holder) {
+    module_->doAcquire(info, activityRegistry(), mcc, std::move(holder));
   }
 
   template <typename T>
@@ -247,13 +247,13 @@ namespace edm {
                                                size_t iTransformIndex,
                                                EventPrincipal const& iEvent,
                                                ParentContext const& iParent,
-                                               ServiceWeakToken const& weakToken) {
+                                               ServiceWeakToken const& weakToken) noexcept {
     CMS_SA_ALLOW try {
       ServiceRegistry::Operate guard(weakToken.lock());
 
       ModuleCallingContext mcc(
-          &module_->moduleDescription(), ModuleCallingContext::State::kPrefetching, iParent, nullptr);
-      module_->doTransformAsync(iTask, iTransformIndex, iEvent, activityRegistry(), &mcc, weakToken);
+          &module_->moduleDescription(), iTransformIndex + 1, ModuleCallingContext::State::kRunning, iParent, nullptr);
+      module_->doTransformAsync(iTask, iTransformIndex, iEvent, activityRegistry(), mcc, weakToken);
     } catch (...) {
       iTask.doneWaiting(std::current_exception());
       return;
@@ -266,113 +266,120 @@ namespace edm {
                                                                     size_t iTransformIndex,
                                                                     EventPrincipal const& iEvent,
                                                                     ParentContext const& iParent,
-                                                                    ServiceWeakToken const& weakToken) {}
+                                                                    ServiceWeakToken const& weakToken) noexcept {}
   template <>
   inline void WorkerT<global::OutputModuleBase>::implDoTransformAsync(WaitingTaskHolder task,
                                                                       size_t iTransformIndex,
                                                                       EventPrincipal const& iEvent,
                                                                       ParentContext const& iParent,
-                                                                      ServiceWeakToken const& weakToken) {}
+                                                                      ServiceWeakToken const& weakToken) noexcept {}
   template <>
   inline void WorkerT<limited::EDAnalyzerBase>::implDoTransformAsync(WaitingTaskHolder task,
                                                                      size_t iTransformIndex,
                                                                      EventPrincipal const& iEvent,
                                                                      ParentContext const& iParent,
-                                                                     ServiceWeakToken const& weakToken) {}
+                                                                     ServiceWeakToken const& weakToken) noexcept {}
   template <>
   inline void WorkerT<limited::OutputModuleBase>::implDoTransformAsync(WaitingTaskHolder task,
                                                                        size_t iTransformIndex,
                                                                        EventPrincipal const& iEvent,
                                                                        ParentContext const& iParent,
-                                                                       ServiceWeakToken const& weakToken) {}
+                                                                       ServiceWeakToken const& weakToken) noexcept {}
   template <>
   inline void WorkerT<one::EDAnalyzerBase>::implDoTransformAsync(WaitingTaskHolder task,
                                                                  size_t iTransformIndex,
                                                                  EventPrincipal const& iEvent,
                                                                  ParentContext const& iParent,
-                                                                 ServiceWeakToken const& weakToken) {}
+                                                                 ServiceWeakToken const& weakToken) noexcept {}
   template <>
   inline void WorkerT<one::OutputModuleBase>::implDoTransformAsync(WaitingTaskHolder task,
                                                                    size_t iTransformIndex,
                                                                    EventPrincipal const& iEvent,
                                                                    ParentContext const& iParent,
-                                                                   ServiceWeakToken const& weakToken) {}
+                                                                   ServiceWeakToken const& weakToken) noexcept {}
   template <>
   inline void WorkerT<stream::EDAnalyzerAdaptorBase>::implDoTransformAsync(WaitingTaskHolder task,
                                                                            size_t iTransformIndex,
                                                                            EventPrincipal const& iEvent,
                                                                            ParentContext const& iParent,
-                                                                           ServiceWeakToken const& weakToken) {}
-
-  template <typename T>
-  inline size_t WorkerT<T>::transformIndex(edm::BranchDescription const&) const {
-    return -1;
-  }
-  template <>
-  inline size_t WorkerT<global::EDFilterBase>::transformIndex(edm::BranchDescription const& iBranch) const {
-    return module_->transformIndex_(iBranch);
-  }
-  template <>
-  inline size_t WorkerT<global::EDProducerBase>::transformIndex(edm::BranchDescription const& iBranch) const {
-    return module_->transformIndex_(iBranch);
-  }
-  template <>
-  inline size_t WorkerT<stream::EDProducerAdaptorBase>::transformIndex(edm::BranchDescription const& iBranch) const {
-    return module_->transformIndex_(iBranch);
-  }
-  template <>
-  inline size_t WorkerT<limited::EDFilterBase>::transformIndex(edm::BranchDescription const& iBranch) const {
-    return module_->transformIndex_(iBranch);
-  }
-  template <>
-  inline size_t WorkerT<limited::EDProducerBase>::transformIndex(edm::BranchDescription const& iBranch) const {
-    return module_->transformIndex_(iBranch);
-  }
-  template <>
-  inline size_t WorkerT<one::EDFilterBase>::transformIndex(edm::BranchDescription const& iBranch) const {
-    return module_->transformIndex_(iBranch);
-  }
-  template <>
-  inline size_t WorkerT<one::EDProducerBase>::transformIndex(edm::BranchDescription const& iBranch) const {
-    return module_->transformIndex_(iBranch);
+                                                                           ServiceWeakToken const& weakToken) noexcept {
   }
 
   template <typename T>
-  inline ProductResolverIndex WorkerT<T>::itemToGetForTransform(size_t iTransformIndex) const {
+  inline size_t WorkerT<T>::transformIndex(edm::ProductDescription const&) const noexcept {
     return -1;
   }
   template <>
-  inline ProductResolverIndex WorkerT<global::EDFilterBase>::itemToGetForTransform(size_t iTransformIndex) const {
+  inline size_t WorkerT<global::EDFilterBase>::transformIndex(edm::ProductDescription const& iBranch) const noexcept {
+    return module_->transformIndex_(iBranch);
+  }
+  template <>
+  inline size_t WorkerT<global::EDProducerBase>::transformIndex(edm::ProductDescription const& iBranch) const noexcept {
+    return module_->transformIndex_(iBranch);
+  }
+  template <>
+  inline size_t WorkerT<stream::EDProducerAdaptorBase>::transformIndex(
+      edm::ProductDescription const& iBranch) const noexcept {
+    return module_->transformIndex_(iBranch);
+  }
+  template <>
+  inline size_t WorkerT<limited::EDFilterBase>::transformIndex(edm::ProductDescription const& iBranch) const noexcept {
+    return module_->transformIndex_(iBranch);
+  }
+  template <>
+  inline size_t WorkerT<limited::EDProducerBase>::transformIndex(edm::ProductDescription const& iBranch) const noexcept {
+    return module_->transformIndex_(iBranch);
+  }
+  template <>
+  inline size_t WorkerT<one::EDFilterBase>::transformIndex(edm::ProductDescription const& iBranch) const noexcept {
+    return module_->transformIndex_(iBranch);
+  }
+  template <>
+  inline size_t WorkerT<one::EDProducerBase>::transformIndex(edm::ProductDescription const& iBranch) const noexcept {
+    return module_->transformIndex_(iBranch);
+  }
+
+  template <typename T>
+  inline ProductResolverIndex WorkerT<T>::itemToGetForTransform(size_t iTransformIndex) const noexcept {
+    return -1;
+  }
+  template <>
+  inline ProductResolverIndex WorkerT<global::EDFilterBase>::itemToGetForTransform(
+      size_t iTransformIndex) const noexcept {
     return module_->transformPrefetch_(iTransformIndex);
   }
   template <>
-  inline ProductResolverIndex WorkerT<global::EDProducerBase>::itemToGetForTransform(size_t iTransformIndex) const {
+  inline ProductResolverIndex WorkerT<global::EDProducerBase>::itemToGetForTransform(
+      size_t iTransformIndex) const noexcept {
     return module_->transformPrefetch_(iTransformIndex);
   }
   template <>
   inline ProductResolverIndex WorkerT<stream::EDProducerAdaptorBase>::itemToGetForTransform(
-      size_t iTransformIndex) const {
+      size_t iTransformIndex) const noexcept {
     return module_->transformPrefetch_(iTransformIndex);
   }
   template <>
-  inline ProductResolverIndex WorkerT<limited::EDFilterBase>::itemToGetForTransform(size_t iTransformIndex) const {
+  inline ProductResolverIndex WorkerT<limited::EDFilterBase>::itemToGetForTransform(
+      size_t iTransformIndex) const noexcept {
     return module_->transformPrefetch_(iTransformIndex);
   }
   template <>
-  inline ProductResolverIndex WorkerT<limited::EDProducerBase>::itemToGetForTransform(size_t iTransformIndex) const {
+  inline ProductResolverIndex WorkerT<limited::EDProducerBase>::itemToGetForTransform(
+      size_t iTransformIndex) const noexcept {
     return module_->transformPrefetch_(iTransformIndex);
   }
   template <>
-  inline ProductResolverIndex WorkerT<one::EDFilterBase>::itemToGetForTransform(size_t iTransformIndex) const {
+  inline ProductResolverIndex WorkerT<one::EDFilterBase>::itemToGetForTransform(size_t iTransformIndex) const noexcept {
     return module_->transformPrefetch_(iTransformIndex);
   }
   template <>
-  inline ProductResolverIndex WorkerT<one::EDProducerBase>::itemToGetForTransform(size_t iTransformIndex) const {
+  inline ProductResolverIndex WorkerT<one::EDProducerBase>::itemToGetForTransform(
+      size_t iTransformIndex) const noexcept {
     return module_->transformPrefetch_(iTransformIndex);
   }
 
   template <typename T>
-  inline bool WorkerT<T>::implNeedToRunSelection() const {
+  inline bool WorkerT<T>::implNeedToRunSelection() const noexcept {
     return false;
   }
 
@@ -386,7 +393,7 @@ namespace edm {
   inline void WorkerT<T>::itemsToGetForSelection(std::vector<ProductResolverIndexAndSkipBit>&) const {}
 
   template <>
-  inline bool WorkerT<edm::one::OutputModuleBase>::implNeedToRunSelection() const {
+  inline bool WorkerT<edm::one::OutputModuleBase>::implNeedToRunSelection() const noexcept {
     return true;
   }
 
@@ -403,7 +410,7 @@ namespace edm {
   }
 
   template <>
-  inline bool WorkerT<edm::global::OutputModuleBase>::implNeedToRunSelection() const {
+  inline bool WorkerT<edm::global::OutputModuleBase>::implNeedToRunSelection() const noexcept {
     return true;
   }
   template <>
@@ -419,7 +426,7 @@ namespace edm {
   }
 
   template <>
-  inline bool WorkerT<edm::limited::OutputModuleBase>::implNeedToRunSelection() const {
+  inline bool WorkerT<edm::limited::OutputModuleBase>::implNeedToRunSelection() const noexcept {
     return true;
   }
   template <>
@@ -554,71 +561,15 @@ namespace edm {
   }
 
   template <typename T>
-  inline std::string WorkerT<T>::workerType() const {
-    return module_->workerType();
-  }
-
-  template <typename T>
-  inline void WorkerT<T>::implBeginJob() {
-    module_->doBeginJob();
-  }
-
-  template <typename T>
-  inline void WorkerT<T>::implEndJob() {
-    module_->doEndJob();
-  }
-
-  template <typename T>
   template <typename D>
   void WorkerT<T>::callWorkerBeginStream(D, StreamID id) {
     module_->doBeginStream(id);
   }
 
   template <typename T>
-  inline void WorkerT<T>::implBeginStream(StreamID id) {
-    std::conditional_t<workerimpl::has_stream_functions<T>::value or
-                           workerimpl::has_only_stream_transition_functions<T>::value,
-                       workerimpl::DoBeginStream<T>,
-                       workerimpl::DoNothing>
-        might_call;
-    might_call(this, id);
-  }
-
-  template <typename T>
   template <typename D>
   void WorkerT<T>::callWorkerEndStream(D, StreamID id) {
     module_->doEndStream(id);
-  }
-
-  template <typename T>
-  inline void WorkerT<T>::implEndStream(StreamID id) {
-    std::conditional_t<workerimpl::has_stream_functions<T>::value or
-                           workerimpl::has_only_stream_transition_functions<T>::value,
-                       workerimpl::DoEndStream<T>,
-                       workerimpl::DoNothing>
-        might_call;
-    might_call(this, id);
-  }
-
-  template <typename T>
-  inline void WorkerT<T>::implRespondToOpenInputFile(FileBlock const& fb) {
-    module_->doRespondToOpenInputFile(fb);
-  }
-
-  template <typename T>
-  inline void WorkerT<T>::implRespondToCloseInputFile(FileBlock const& fb) {
-    module_->doRespondToCloseInputFile(fb);
-  }
-
-  template <typename T>
-  void WorkerT<T>::implRespondToCloseOutputFile() {
-    module_->doRespondToCloseOutputFile();
-  }
-
-  template <typename T>
-  inline void WorkerT<T>::implRegisterThinnedAssociations(ProductRegistry const& registry,
-                                                          ThinnedAssociationsHelper& helper) {
-    module_->doRegisterThinnedAssociations(registry, helper);
   }
 
   template <typename T>
@@ -656,132 +607,6 @@ namespace edm {
   template <>
   Worker::TaskQueueAdaptor WorkerT<limited::OutputModuleBase>::serializeRunModule() {
     return &(module_->queue());
-  }
-
-  namespace {
-    template <typename T>
-    bool mustPrefetchMayGet();
-
-    template <>
-    bool mustPrefetchMayGet<edm::one::EDProducerBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::one::EDFilterBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::one::EDAnalyzerBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::one::OutputModuleBase>() {
-      return true;
-    }
-
-    template <>
-    bool mustPrefetchMayGet<edm::global::EDProducerBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::global::EDFilterBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::global::EDAnalyzerBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::global::OutputModuleBase>() {
-      return true;
-    }
-
-    template <>
-    bool mustPrefetchMayGet<edm::limited::EDProducerBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::limited::EDFilterBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::limited::EDAnalyzerBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::limited::OutputModuleBase>() {
-      return true;
-    }
-
-    template <>
-    bool mustPrefetchMayGet<edm::stream::EDProducerAdaptorBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::stream::EDFilterAdaptorBase>() {
-      return true;
-    }
-    template <>
-    bool mustPrefetchMayGet<edm::stream::EDAnalyzerAdaptorBase>() {
-      return true;
-    }
-
-  }  // namespace
-
-  template <typename T>
-  void WorkerT<T>::updateLookup(BranchType iBranchType, ProductResolverIndexHelper const& iHelper) {
-    module_->updateLookup(iBranchType, iHelper, mustPrefetchMayGet<T>());
-  }
-
-  template <typename T>
-  void WorkerT<T>::updateLookup(eventsetup::ESRecordsToProductResolverIndices const& iPI) {
-    module_->updateLookup(iPI);
-  }
-
-  template <typename T>
-  void WorkerT<T>::selectInputProcessBlocks(ProductRegistry const& productRegistry,
-                                            ProcessBlockHelperBase const& processBlockHelperBase) {
-    module_->selectInputProcessBlocks(productRegistry, processBlockHelperBase);
-  }
-
-  namespace {
-    using ModuleToResolverIndicies =
-        std::unordered_multimap<std::string, std::tuple<edm::TypeID const*, const char*, edm::ProductResolverIndex>>;
-    void resolvePutIndiciesImpl(void*,
-                                BranchType iBranchType,
-                                ModuleToResolverIndicies const& iIndicies,
-                                std::string const& iModuleLabel) {
-      //Do nothing
-    }
-
-    void resolvePutIndiciesImpl(ProducerBase* iProd,
-                                BranchType iBranchType,
-                                ModuleToResolverIndicies const& iIndicies,
-                                std::string const& iModuleLabel) {
-      iProd->resolvePutIndicies(iBranchType, iIndicies, iModuleLabel);
-    }
-
-    void resolvePutIndiciesImpl(edm::stream::EDProducerAdaptorBase* iProd,
-                                BranchType iBranchType,
-                                ModuleToResolverIndicies const& iIndicies,
-                                std::string const& iModuleLabel) {
-      iProd->resolvePutIndicies(iBranchType, iIndicies, iModuleLabel);
-    }
-    void resolvePutIndiciesImpl(edm::stream::EDFilterAdaptorBase* iProd,
-                                BranchType iBranchType,
-                                ModuleToResolverIndicies const& iIndicies,
-                                std::string const& iModuleLabel) {
-      iProd->resolvePutIndicies(iBranchType, iIndicies, iModuleLabel);
-    }
-
-  }  // namespace
-
-  template <typename T>
-  void WorkerT<T>::resolvePutIndicies(
-      BranchType iBranchType,
-      std::unordered_multimap<std::string, std::tuple<TypeID const*, const char*, edm::ProductResolverIndex>> const&
-          iIndicies) {
-    resolvePutIndiciesImpl(&module(), iBranchType, iIndicies, description()->moduleLabel());
   }
 
   template <>

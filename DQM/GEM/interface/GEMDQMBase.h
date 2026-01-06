@@ -102,7 +102,7 @@ public:
   template <class M, class K>
   class MEMapInfT {
   public:
-    MEMapInfT() : bOperating_(false), bIsNoUnderOverflowBin_(false){};
+    MEMapInfT() : bOperating_(false), bIsNoUnderOverflowBin_(false) {}
 
     MEMapInfT(
         GEMDQMBase *pDQMBase, TString strName, TString strTitle, TString strTitleX = "", TString strTitleY = "Entries")
@@ -111,7 +111,7 @@ public:
           strTitle_(strTitle),
           strTitleX_(strTitleX),
           strTitleY_(strTitleY),
-          log_category_own_(pDQMBase->log_category_){};
+          log_category_own_(pDQMBase->log_category_) {}
 
     MEMapInfT(GEMDQMBase *pDQMBase,
               TString strName,
@@ -133,7 +133,7 @@ public:
           dXL_(dXL),
           dXH_(dXH),
           nBinsY_(-1),
-          log_category_own_(pDQMBase->log_category_){};
+          log_category_own_(pDQMBase->log_category_) {}
 
     MEMapInfT(GEMDQMBase *pDQMBase,
               TString strName,
@@ -183,7 +183,7 @@ public:
           dYH_(dYH),
           dZL_(0),
           dZH_(1024),
-          log_category_own_(pDQMBase->log_category_){};
+          log_category_own_(pDQMBase->log_category_) {}
 
     MEMapInfT(GEMDQMBase *pDQMBase,  // For TProfile2D
               TString strName,
@@ -214,7 +214,7 @@ public:
           dYH_(dYH),
           dZL_(dZL),
           dZH_(dZH),
-          log_category_own_(pDQMBase->log_category_){};
+          log_category_own_(pDQMBase->log_category_) {}
 
     //MEMapInfT(GEMDQMBase *pDQMBase,
     //          TString strName,
@@ -238,7 +238,7 @@ public:
     //      dYH_(dYH),
     //      log_category_own_(pDQMBase->log_category_){};
 
-    ~MEMapInfT(){};
+    ~MEMapInfT() {}
 
     Bool_t isOperating() { return bOperating_; };
     void SetOperating(Bool_t bOperating) { bOperating_ = bOperating; };
@@ -334,7 +334,7 @@ public:
       return mapHist[key];
     };
 
-    int SetLabelForChambers(K key, Int_t nAxis, Int_t nNumBin = -1, Int_t nIdxStart = 1, Int_t nNumModules = 1) {
+    int SetLabelForChambers(K key, Int_t nAxis, Int_t nNumBin = -1, Int_t nIdxStart = 1) {
       if (!bOperating_)
         return 0;
       if (nNumBin <= 0) {
@@ -349,13 +349,7 @@ public:
       if (histCurr == nullptr)
         return -999;
       for (Int_t i = 1; i <= nNumBin; i++) {
-        Int_t nIdxCh = (nIdxStart + i - 2) / nNumModules + 1;
-        Int_t nIdxMod = (nIdxStart + i - 2) % nNumModules + 1;
-        if (nNumModules > 1) {
-          histCurr->setBinLabel(i, Form("#splitline{%i}{M%i}", nIdxCh, nIdxMod), nAxis);
-        } else {
-          histCurr->setBinLabel(i, Form("%i", nIdxStart + i - 1), nAxis);
-        }
+        histCurr->setBinLabel(i, Form("%i", nIdxStart + i - 1), nAxis);
       }
       return 0;
     };
@@ -479,10 +473,11 @@ public:
   typedef MEMapInfT<MEMap2Ids, ME2IdsKey> MEMap2Inf;
   typedef MEMapInfT<MEMap3Ids, ME3IdsKey> MEMap3Inf;
   typedef MEMapInfT<MEMap4Ids, ME4IdsKey> MEMap4Inf;
+  typedef MEMapInfT<MEMap5Ids, ME5IdsKey> MEMap5Inf;
 
   class MEStationInfo {
   public:
-    MEStationInfo() : nNumChambers_(-1){};
+    MEStationInfo() : nNumChambers_(-1) {}
     MEStationInfo(Int_t nRegion,
                   Int_t nStation,
                   Int_t nLayer,
@@ -505,7 +500,7 @@ public:
           nNumDigi_(nNumDigi),
           nMinIdxChamber_(nMinIdxChamber),
           nMaxIdxChamber_(nMaxIdxChamber),
-          fMinPhi_(0){};
+          fMinPhi_(0) {}
 
     bool operator==(const MEStationInfo &other) const {
       return (nRegion_ == other.nRegion_ && nStation_ == other.nStation_ && nLayer_ == other.nLayer_ &&
@@ -537,7 +532,7 @@ public:
 
 public:
   explicit GEMDQMBase(const edm::ParameterSet &cfg);
-  ~GEMDQMBase() override{};
+  ~GEMDQMBase() override {}
 
   enum {
     GEMDQM_RUNTYPE_ONLINE,
@@ -561,19 +556,37 @@ protected:
   virtual int ProcessWithMEMap2AbsReWithEta(BookingHelper &bh, ME3IdsKey key) { return 0; };  // must be overrided
   virtual int ProcessWithMEMap3(BookingHelper &bh, ME3IdsKey key) { return 0; };              // must be overrided
   virtual int ProcessWithMEMap4(BookingHelper &bh, ME4IdsKey key) { return 0; };              // must be overrided
-  virtual int ProcessWithMEMap3WithChamber(BookingHelper &bh, ME4IdsKey key) { return 0; };   // must be overrided
+  virtual int ProcessWithMEMap5(BookingHelper &bh, ME5IdsKey key) { return 0; };              // must be overrided
+  /********************/
+  virtual int ProcessWithMEMap2WithChamber(BookingHelper &bh, ME3IdsKey key) { return 0; };
+  /*********************/
+  /********************/
+  virtual int ProcessWithMEMap2WithEtaCh(BookingHelper &bh, ME4IdsKey key) { return 0; };
+  /*********************/
+
+  virtual int ProcessWithMEMap4WithChamber(BookingHelper &bh, ME4IdsKey key) { return 0; };  // must be overrided
+  virtual int ProcessWithMEMap5WithChamber(BookingHelper &bh, ME5IdsKey key) { return 0; };  // must be overrided
 
   int keyToRegion(ME2IdsKey key) { return std::get<0>(key); };
   int keyToRegion(ME3IdsKey key) { return std::get<0>(key); };
   int keyToRegion(ME4IdsKey key) { return std::get<0>(key); };
+  int keyToRegion(ME5IdsKey key) { return std::get<0>(key); };
   int keyToStation(ME2IdsKey key) { return std::get<1>(key); };
   int keyToStation(ME3IdsKey key) { return std::get<1>(key); };
   int keyToStation(ME4IdsKey key) { return std::get<1>(key); };
+  int keyToStation(ME5IdsKey key) { return std::get<1>(key); };
   int keyToLayer(ME3IdsKey key) { return std::get<2>(key); };
   int keyToLayer(ME4IdsKey key) { return std::get<2>(key); };
+  int keyToLayer(ME5IdsKey key) { return std::get<2>(key); };
+  int keyToModule(ME4IdsKey key) { return std::get<3>(key); };
+  int keyToModule(ME5IdsKey key) { return std::get<3>(key); };
   int keyToChamber(ME4IdsKey key) { return std::get<3>(key); };
-  int keyToIEta(ME3IdsKey key) { return std::get<2>(key); };
+  int keyToChamber(ME5IdsKey key) { return std::get<4>(key); };
+  /**********/
+  int keyToChamber(ME3IdsKey key) { return std::get<2>(key); };
+  /*************/
   int keyToIEta(ME4IdsKey key) { return std::get<3>(key); };
+  int keyToIEta(ME5IdsKey key) { return std::get<4>(key); };
 
   ME2IdsKey key3Tokey2(ME3IdsKey key) {
     auto keyNew = ME2IdsKey{keyToRegion(key), keyToStation(key)};
@@ -585,7 +598,12 @@ protected:
     return keyNew;
   };
 
-  int SortingLayers(std::vector<ME3IdsKey> &listLayers);
+  ME4IdsKey key5Tokey4(ME5IdsKey key) {
+    auto keyNew = ME4IdsKey{keyToRegion(key), keyToStation(key), keyToLayer(key), keyToModule(key)};
+    return keyNew;
+  };
+
+  int SortingLayers(std::vector<ME4IdsKey> &listLayers);
   dqm::impl::MonitorElement *CreateSummaryHist(DQMStore::IBooker &ibooker, TString strName);
 
   template <typename T>
@@ -605,6 +623,8 @@ protected:
   inline int getDetOccXBin(const int, const int, const int);
   inline Float_t restrictAngle(const Float_t fTheta, const Float_t fStart);
   inline std::string getNameDirLayer(ME3IdsKey key3);
+  inline std::string getNameDirLayer(ME4IdsKey key4);
+  inline std::string getNameDirChamber(ME4IdsKey key4);
 
   const GEMGeometry *GEMGeometry_;
   edm::ESGetToken<GEMGeometry, MuonGeometryRecord> geomToken_;
@@ -615,13 +635,21 @@ protected:
   std::map<ME2IdsKey, bool> MEMap2Check_;
   std::map<ME3IdsKey, bool> MEMap2WithEtaCheck_;
   std::map<ME3IdsKey, bool> MEMap2AbsReWithEtaCheck_;
+  /************/
+  std::map<ME3IdsKey, bool> MEMap2WithChCheck_;
+  /************/
+  /************/
+  std::map<ME4IdsKey, bool> MEMap2WithEtaChCheck_;
+  /************/
   std::map<ME3IdsKey, bool> MEMap3Check_;
-  std::map<ME4IdsKey, bool> MEMap3WithChCheck_;
   std::map<ME4IdsKey, bool> MEMap4Check_;
+  std::map<ME4IdsKey, bool> MEMap4WithChCheck_;
+  std::map<ME5IdsKey, bool> MEMap5WithChCheck_;
+  std::map<ME5IdsKey, bool> MEMap5Check_;
 
   int nMaxNumCh_;
-  std::map<ME3IdsKey, int> mapStationToIdx_;
   std::map<ME3IdsKey, MEStationInfo> mapStationInfo_;
+  std::map<ME4IdsKey, int> mapStationToIdx_;
 };
 
 // Borrwed from DQM/GEM/interface/GEMOfflineDQMBase.h
@@ -722,4 +750,21 @@ inline std::string GEMDQMBase::getNameDirLayer(ME3IdsKey key3) {
   return std::string(Form("GE%i1-%c-L%i", nStation, cRegion, nLayer));
 }
 
+inline std::string GEMDQMBase::getNameDirLayer(ME4IdsKey key4) {
+  auto nStation = keyToStation(key4);
+  char cRegion = (keyToRegion(key4) > 0 ? 'P' : 'M');
+  auto nLayer = keyToLayer(key4);
+  if (nStation == 2) {
+    auto nModule = keyToModule(key4);
+    return std::string(Form("GE%i1-%c-L%i-M%i", nStation, cRegion, nLayer, nModule));
+  }
+  return std::string(Form("GE%i1-%c-L%i", nStation, cRegion, nLayer));
+}
+
+inline std::string GEMDQMBase::getNameDirChamber(ME4IdsKey key4) {
+  auto nStation = keyToStation(key4);
+  char cRegion = (keyToRegion(key4) > 0 ? 'P' : 'M');
+  auto nChamber = keyToChamber(key4);
+  return std::string(Form("GE%i1-%c-Ch%i", nStation, cRegion, nChamber));
+}
 #endif  // DQM_GEM_INTERFACE_GEMDQMBase_h

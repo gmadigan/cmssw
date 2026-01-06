@@ -1,8 +1,10 @@
+//#define EDM_ML_DEBUG
+
 #include "SimG4Core/Notification/interface/TrackInformation.h"
 #include "FWCore/MessageLogger/interface/MessageLogger.h"
 
 #include "G4ThreeVector.hh"
-#include "G4SystemOfUnits.hh"
+#include <CLHEP/Units/SystemOfUnits.h>
 
 #include <iostream>
 
@@ -26,14 +28,19 @@ void TrackInformation::Print() const {
                                << "                    hasHits = " << hasHits_ << "\n"
                                << "                    isPrimary = " << isPrimary_ << "\n"
                                << "                    isGeneratedSecondary = " << isGeneratedSecondary_ << "\n"
+                               << "                    mcTruthID = " << mcTruthID_ << "\n"
                                << "                    isInHistory = " << isInHistory_ << "\n"
+                               << "                    idLastStoredAncestor = " << idLastStoredAncestor() << "\n"
                                << "                    idOnCaloSurface = " << getIDonCaloSurface() << "\n"
                                << "                    caloIDChecked = " << caloIDChecked() << "\n"
                                << "                    idCaloVolume = " << idCaloVolume_ << "\n"
                                << "                    idLastVolume = " << idLastVolume_ << "\n"
                                << "                    isFromTtoBTL = " << isFromTtoBTL() << "\n"
                                << "                    isFromBTLtoT = " << isFromBTLtoT() << "\n"
-                               << "                    isBTLdaughter = " << isBTLdaughter() << "\n"
                                << "                    isBTLlooper = " << isBTLlooper() << "\n"
-                               << "                    idAtBTLentrance = " << idAtBTLentrance_;
+                               << "                    isInTrkFromBackscattering = " << isInTrkFromBackscattering()
+                               << "\n"
+                               << "                    isExtSecondary = " << isExtSecondary() << "\n"
+                               << "                    isETLFromFront = " << isETLfromFront() << "\n"
+                               << "                    isETLFromBack = " << isETLfromBack();
 }

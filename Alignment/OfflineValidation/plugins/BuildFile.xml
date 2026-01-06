@@ -10,6 +10,7 @@
 <use name="CondFormats/BeamSpotObjects"/>
 <use name="CondFormats/RunInfo"/>
 <use name="CondFormats/SiPixelObjects"/>
+<use name="CondCore/SiPixelPlugins"/>
 <use name="CalibTracker/SiStripCommon"/>
 <use name="DQM/TrackerRemapper"/>
 <use name="DQM/SiPixelPhase1Common"/>
@@ -33,7 +34,6 @@
 <use name="FWCore/Utilities"/>
 <use name="Geometry/CaloGeometry"/>
 <use name="Geometry/CommonDetUnit" source_only="1"/>
-<use name="Geometry/CommonTopologies"/>
 <use name="Geometry/Records"/>
 <use name="Geometry/TrackerGeometryBuilder"/>
 <use name="Geometry/TrackerNumberingBuilder"/>

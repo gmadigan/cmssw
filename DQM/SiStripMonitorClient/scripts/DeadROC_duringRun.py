@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 
-from __future__ import print_function
 import sys
 import string
-from ROOT import *
+from ROOT import TFile
 from array import array
 
 def getFileInPath(rfile):

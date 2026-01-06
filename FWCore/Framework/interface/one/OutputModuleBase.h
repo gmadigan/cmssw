@@ -27,8 +27,6 @@
 // forward declarations
 namespace edm {
 
-  class SubProcessParentageHelper;
-
   namespace one {
 
     class OutputModuleBase : public core::OutputModuleCore {
@@ -47,18 +45,16 @@ namespace edm {
       OutputModuleBase& operator=(OutputModuleBase const&) = delete;  // Disallow copying and moving
 
       //Output modules always need writeRun and writeLumi to be called
-      virtual bool wantsProcessBlocks() const = 0;
-      virtual bool wantsInputProcessBlocks() const = 0;
-      virtual bool wantsGlobalRuns() const = 0;
-      virtual bool wantsGlobalLuminosityBlocks() const = 0;
-      bool wantsStreamRuns() const { return false; }
-      bool wantsStreamLuminosityBlocks() const { return false; };
+      virtual bool wantsProcessBlocks() const noexcept = 0;
+      virtual bool wantsInputProcessBlocks() const noexcept = 0;
+      virtual bool wantsGlobalRuns() const noexcept = 0;
+      virtual bool wantsGlobalLuminosityBlocks() const noexcept = 0;
+      bool wantsStreamRuns() const noexcept { return false; }
+      bool wantsStreamLuminosityBlocks() const noexcept { return false; };
 
       virtual SerialTaskQueue* globalRunsQueue() { return nullptr; }
       virtual SerialTaskQueue* globalLuminosityBlocksQueue() { return nullptr; }
       SharedResourcesAcquirer& sharedResourcesAcquirer() { return resourcesAcquirer_; }
-
-      SubProcessParentageHelper const* subProcessParentageHelper() const { return subProcessParentageHelper_; }
 
     protected:
       void doPreallocate(PreallocationConfiguration const&);
@@ -69,21 +65,17 @@ namespace edm {
       void configure(OutputModuleDescription const& desc);
 
     private:
-      SubProcessParentageHelper const* subProcessParentageHelper_;
-
       SharedResourcesAcquirer resourcesAcquirer_;
       SerialTaskQueue runQueue_;
       SerialTaskQueue luminosityBlockQueue_;
 
       virtual SharedResourcesAcquirer createAcquirer();
 
-      std::string workerType() const { return "WorkerT<edm::one::OutputModuleBase>"; }
-
       virtual void preActionBeforeRunEventAsync(WaitingTaskHolder iTask,
                                                 ModuleCallingContext const& iModuleCallingContext,
-                                                Principal const& iPrincipal) const {}
+                                                Principal const& iPrincipal) const noexcept {}
 
-      bool hasAcquire() const { return false; }
+      bool hasAcquire() const noexcept { return false; }
     };
   }  // namespace one
 }  // namespace edm

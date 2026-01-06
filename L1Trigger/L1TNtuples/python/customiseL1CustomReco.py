@@ -66,8 +66,14 @@ def L1NtupleCustomReco(process):
     idmod = 'RecoEgamma.ElectronIdentification.Identification.cutBasedElectronID_Spring15_25ns_V1_cff'  
     setupAllVIDIdsInModule(process,idmod,setupVIDElectronSelection)
 
-
-
+    switchOnVIDPhotonIdProducer(process, dataFormat)
+    process.load("RecoEgamma.PhotonIdentification.egmPhotonIDs_cfi")
+    process.load("RecoEgamma.PhotonIdentification.PhotonMVAValueMapProducer_cfi")
+    process.egmPhotonIDs.physicsObjectSrc = cms.InputTag("photons")
+    process.photonMVAValueMapProducer.src = cms.InputTag("photons")
+    process.egmPhotonIDSequence = cms.Sequence(process.photonMVAValueMapProducer*process.egmPhotonIDs)
+    idmod_photon = 'RecoEgamma.PhotonIdentification.Identification.mvaPhotonID_Winter22_122X_V1_cff'
+    setupAllVIDIdsInModule(process,idmod_photon,setupVIDPhotonSelection)
 
     process.l1CustomReco = cms.Path(
         process.ak4PFCHSL1FastL2L3ResidualCorrectorChain
@@ -76,6 +82,7 @@ def L1NtupleCustomReco(process):
         +process.correctionTermsPfMetType1Type2
         +process.pfMetT1
         +process.egmGsfElectronIDSequence
+        +process.egmPhotonIDSequence
         +process.BadPFMuonFilter
         +process.BadChargedCandidateFilter
         )
@@ -94,7 +101,6 @@ def getJECFromSQLite(process):
         DBParameters = cms.PSet(
             messageLevel = cms.untracked.int32(0)
             ),
-        timetype = cms.string('runnumber'),
         toGet = cms.VPSet(
             cms.PSet(
                 record = cms.string('JetCorrectionsRecord'),

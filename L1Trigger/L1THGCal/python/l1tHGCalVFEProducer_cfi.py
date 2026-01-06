@@ -1,13 +1,10 @@
-from __future__ import absolute_import
 import FWCore.ParameterSet.Config as cms
-
-from L1Trigger.L1THGCal.l1tHGCalTriggerGeometryESProducer_cfi import *
 
 import SimCalorimetry.HGCalSimProducers.hgcalDigitizer_cfi as digiparam
 import RecoLocalCalo.HGCalRecProducers.HGCalUncalibRecHit_cfi as recoparam
 import RecoLocalCalo.HGCalRecProducers.HGCalRecHit_cfi as recocalibparam 
 from . import hgcalLayersCalibrationCoefficients_cfi as layercalibparam
-
+from HLTrigger.Configuration.HLT_75e33.psets.hgcal_reco_constants_cfi import HGCAL_reco_constants as HGCAL_reco_constants
 
 feCfg_si = digiparam.hgceeDigitizer.digiCfg.feCfg
 feCfg_sc = digiparam.hgchebackDigitizer.digiCfg.feCfg
@@ -69,17 +66,21 @@ compression_params_hdm = cms.PSet(
 fCperMIPee = recoparam.HGCalUncalibRecHit.HGCEEConfig.fCPerMIP
 fCperMIPhe = recoparam.HGCalUncalibRecHit.HGCHEFConfig.fCPerMIP
 fCperMIPnose = recoparam.HGCalUncalibRecHit.HGCHFNoseConfig.fCPerMIP
-layerWeights = layercalibparam.TrgLayer_dEdX_weights
 layerWeightsNose = recocalibparam.dEdX.weightsNose
 thicknessCorrectionSi = recocalibparam.HGCalRecHit.thicknessCorrection
 thicknessCorrectionSc = recocalibparam.HGCalRecHit.sciThicknessCorrection
 thicknessCorrectionNose = recocalibparam.HGCalRecHit.thicknessNoseCorrection
 
-NTHICKNESS = 3
+NTHICKNESS = HGCAL_reco_constants.numberOfThicknesses.value() 
+# Silicon thickness correction in HGCalRecHit_cfi.py is in the form:
+# [CE_E_120um, CE_E_200um, CE_E_300um, CE_H_120um, CE_H_200um, CE_H_300um]
+# While here there are two different sets for CE-E and CE-H
+# Additionally there are four values for each set, in order to follow the four detid silicon types [HD120um, LD200um, LD300um, HD200um]
+# The thickness correction value for HD200um is copied from LD200um
 calibration_params_ee = cms.PSet(
         lsb = cms.double(triggerCellLsbBeforeCompression_si),
         fCperMIP = fCperMIPee,
-        dEdXweights = layerWeights,
+        dEdXweights = layercalibparam.triggerWeights.weights,
         thicknessCorrection = cms.vdouble(thicknessCorrectionSi[0:NTHICKNESS]),
         chargeCollectionEfficiency = cms.PSet(),
         )
@@ -87,7 +88,7 @@ calibration_params_ee = cms.PSet(
 calibration_params_hesi = cms.PSet(
         lsb = cms.double(triggerCellLsbBeforeCompression_si),
         fCperMIP = fCperMIPhe,
-        dEdXweights = layerWeights,
+        dEdXweights = layercalibparam.triggerWeights.weights,
         thicknessCorrection = cms.vdouble(thicknessCorrectionSi[NTHICKNESS:2*NTHICKNESS]),
         chargeCollectionEfficiency = cms.PSet(),
         )
@@ -95,7 +96,7 @@ calibration_params_hesi = cms.PSet(
 calibration_params_hesc = cms.PSet(
         lsb = cms.double(triggerCellLsbBeforeCompression_sc),
         fCperMIP = cms.vdouble(1.),
-        dEdXweights = layerWeights,
+        dEdXweights = layercalibparam.triggerWeights.weights,
         thicknessCorrection = cms.vdouble(thicknessCorrectionSc.value()),
         chargeCollectionEfficiency = cms.PSet(values=cms.vdouble(1.)),
         )
@@ -137,15 +138,13 @@ phase2_hgcal.toModify(calibration_params_nose,
     chargeCollectionEfficiency = cms.PSet(refToPSet_ = cms.string("HGCAL_chargeCollectionEfficiencies")),
 )
 
-
-
 l1tHGCalVFEProducer = cms.EDProducer(
-        "HGCalVFEProducer",
-        eeDigis = cms.InputTag('simHGCalUnsuppressedDigis:EE'),
-        fhDigis = cms.InputTag('simHGCalUnsuppressedDigis:HEfront'),
-        bhDigis = cms.InputTag('simHGCalUnsuppressedDigis:HEback'),
-        ProcessorParameters = vfe_proc.clone()
-       )
+    "HGCalVFEProducer",
+    eeDigis = cms.InputTag('simHGCalUnsuppressedDigis:EE'),
+    fhDigis = cms.InputTag('simHGCalUnsuppressedDigis:HEfront'),
+    bhDigis = cms.InputTag('simHGCalUnsuppressedDigis:HEback'),
+    ProcessorParameters = vfe_proc.clone()
+)
 
 l1tHFnoseVFEProducer = cms.EDProducer(
         "HFNoseVFEProducer",

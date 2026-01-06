@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 '''CMS Conditions DB command-line tool.
 '''
-from __future__ import print_function
 
 import argparse
 import datetime
@@ -411,7 +410,7 @@ def _strip_colors(args, string):
     if args.nocolors:
         return string
 
-    return re.sub('\x1b\[[;\d]*[A-Za-z]', '', string)
+    return re.sub('\x1b\\[[;\\d]*[A-Za-z]', '', string)
 
 
 def _ljust_colors(args, string, width, fillchar=' '):
@@ -706,12 +705,13 @@ def _get_hlt_fcsr( session, timeType ):
 
 def _get_prompt_fcsr( session, timeType ):
     tier0timeout = 5
+    tier0maxtime = 60
     tier0retries = 3 
     tier0retryPeriod = 5
     tier0proxy = None
     try:
         t0DataSvc = Tier0Handler( tier0Url,
-                                  tier0timeout, tier0retries, tier0retryPeriod,
+                                  tier0timeout, tier0maxtime, tier0retries, tier0retryPeriod,
                                   tier0proxy, False )
         try:
             fcsr = t0DataSvc.getFirstSafeRun()
@@ -2543,6 +2543,10 @@ def dump(args):
     xmlProcessor = None
     if args.format == 'xml':
         xmlProcessor = cond2xml.CondXmlProcessor(conddb)
+
+    if args.destfile != None: #The file for XML dump will be cleaned up and automatically closed after this
+        with open(args.destfile, 'w'):
+            pass 
 
     if args.type == 'payload':
         if args.format == 'xml':

@@ -9,6 +9,7 @@
 
 #ifdef CMSSW_GIT_HASH
 #include "FWCore/ParameterSet/interface/ParameterSet.h"
+#include "FWCore/ParameterSet/interface/ParameterSetDescription.h"
 
 l1ct::PFAlgo3Emulator::PFAlgo3Emulator(const edm::ParameterSet& iConfig)
     : PFAlgoEmulatorBase(iConfig.getParameter<uint32_t>("nTrack"),
@@ -27,6 +28,27 @@ l1ct::PFAlgo3Emulator::PFAlgo3Emulator(const edm::ParameterSet& iConfig)
   debug_ = iConfig.getUntrackedParameter<bool>("debug", false);
   loadPtErrBins(iConfig);
 }
+
+edm::ParameterSetDescription l1ct::PFAlgo3Emulator::getParameterSetDescription() {
+  edm::ParameterSetDescription description;
+  description.add<unsigned int>("nTrack", 25);
+  description.add<unsigned int>("nCalo", 18);
+  description.add<unsigned int>("nMu", 2);
+  description.add<unsigned int>("nSelCalo", 18);
+  description.add<unsigned int>("nEmCalo", 12);
+  description.add<unsigned int>("nPhoton", 12);
+  description.add<unsigned int>("nAllNeutral", 25);
+  description.add<double>("trackMuDR", 0.2);
+  description.add<double>("trackEmDR", 0.04);
+  description.add<double>("emCaloDR", 0.1);
+  description.add<double>("trackCaloDR", 0.15);
+  description.add<double>("maxInvisiblePt", 10.0);
+  description.add<double>("tightTrackMaxInvisiblePt", 20);
+  addCaloResolutionParameterSetDescription(description);
+  description.addUntracked<bool>("debug", false);
+  return description;
+}
+
 #endif
 
 void l1ct::PFAlgo3Emulator::toFirmware(const PFInputRegion& in,
@@ -327,7 +349,7 @@ void l1ct::PFAlgo3Emulator::run(const PFInputRegion& in, OutputRegion& out) cons
           int(in.region.isFiducial(in.emcalo[i].hwEta, in.emcalo[i].hwPhi)),
           in.region.floatGlbEtaOf(in.emcalo[i]),
           in.region.floatGlbPhiOf(in.emcalo[i]),
-          in.emcalo[i].pack().to_string(16).c_str());
+          in.emcalo[i].pack_barrel().to_string(16).c_str());
     }
     for (unsigned int i = 0; i < nCALO; ++i) {
       if (in.hadcalo[i].hwPt == 0)
@@ -348,7 +370,7 @@ void l1ct::PFAlgo3Emulator::run(const PFInputRegion& in, OutputRegion& out) cons
           int(in.region.isFiducial(in.hadcalo[i].hwEta, in.hadcalo[i].hwPhi)),
           in.region.floatGlbEtaOf(in.hadcalo[i]),
           in.region.floatGlbPhiOf(in.hadcalo[i]),
-          in.hadcalo[i].pack().to_string(16).c_str());
+          in.hadcalo[i].pack_barrel().to_string(16).c_str());
     }
     for (unsigned int i = 0; i < nMU; ++i) {
       if (in.muon[i].hwPt == 0)

@@ -1,5 +1,4 @@
 #include "Validation/RecoTrack/interface/MultiTrackValidator.h"
-#include "Validation/RecoTrack/interface/trackFromSeedFitFailed.h"
 
 #include "FWCore/Framework/interface/MakerMacros.h"
 #include "FWCore/MessageLogger/interface/MessageLogger.h"
@@ -7,6 +6,7 @@
 
 #include "DataFormats/TrackReco/interface/Track.h"
 #include "DataFormats/TrackReco/interface/TrackFwd.h"
+#include "DataFormats/TrackReco/interface/trackFromSeedFitFailed.h"
 #include "DataFormats/GsfTrackReco/interface/GsfTrack.h"
 #include "DataFormats/GsfTrackReco/interface/GsfTrackFwd.h"
 #include "SimDataFormats/Track/interface/SimTrackContainer.h"
@@ -62,6 +62,7 @@ MultiTrackValidator::MultiTrackValidator(const edm::ParameterSet& pset)
       doPVAssociationPlots_(pset.getUntrackedParameter<bool>("doPVAssociationPlots")),
       doSeedPlots_(pset.getUntrackedParameter<bool>("doSeedPlots")),
       doMVAPlots_(pset.getUntrackedParameter<bool>("doMVAPlots")),
+      applyTPSelToSimMatch_(pset.getParameter<bool>("applyTPSelToSimMatch")),
       simPVMaxZ_(pset.getUntrackedParameter<double>("simPVMaxZ")) {
   if (not(pset.getParameter<edm::InputTag>("cores").label().empty())) {
     cores_ = consumes<edm::View<reco::Candidate>>(pset.getParameter<edm::InputTag>("cores"));
@@ -172,7 +173,9 @@ MultiTrackValidator::MultiTrackValidator(const edm::ParameterSet& pset)
                                         pset.getParameter<bool>("chargedOnlyTP"),
                                         pset.getParameter<bool>("stableOnlyTP"),
                                         pset.getParameter<std::vector<int>>("pdgIdTP"),
-                                        pset.getParameter<bool>("invertRapidityCutTP"));
+                                        pset.getParameter<bool>("invertRapidityCutTP"),
+                                        pset.getParameter<double>("minPhi"),
+                                        pset.getParameter<double>("maxPhi"));
 
   cosmictpSelector = CosmicTrackingParticleSelector(pset.getParameter<double>("ptMinTP"),
                                                     pset.getParameter<double>("minRapidityTP"),
@@ -196,7 +199,9 @@ MultiTrackValidator::MultiTrackValidator(const edm::ParameterSet& pset)
                                           psetVsPhi.getParameter<bool>("chargedOnly"),
                                           psetVsPhi.getParameter<bool>("stableOnly"),
                                           psetVsPhi.getParameter<std::vector<int>>("pdgId"),
-                                          psetVsPhi.getParameter<bool>("invertRapidityCut"));
+                                          psetVsPhi.getParameter<bool>("invertRapidityCut"),
+                                          psetVsPhi.getParameter<double>("minPhi"),
+                                          psetVsPhi.getParameter<double>("maxPhi"));
 
   dRTrackSelector = MTVHistoProducerAlgoForTracker::makeRecoTrackSelectorFromTPSelectorParameters(psetVsPhi);
 
@@ -342,7 +347,7 @@ void MultiTrackValidator::bookHistograms(DQMStore::IBooker& ibook,
         histoProducerAlgo_->bookSeedHistos(ibook, histograms.histoProducerAlgo);
       }
     }  //end loop www
-  }    // end loop ww
+  }  // end loop ww
 }
 
 #ifdef EDM_ML_DEBUG
@@ -1062,6 +1067,8 @@ void MultiTrackValidator::dqmAnalyze(const edm::Event& event,
 
         auto tpFound = recSimColl.find(track);
         isSimMatched = tpFound != recSimColl.end();
+        if (applyTPSelToSimMatch_ && isSimMatched)
+          isSimMatched = tpSelector(*tpFound->val[0].first);
         if (isSimMatched) {
           const auto& tp = tpFound->val;
           nSimHits = tp[0].first->numberOfTrackerHits();
@@ -1197,5 +1204,5 @@ void MultiTrackValidator::dqmAnalyze(const edm::Event& event,
                                  << "Total Associated (recoToSim): " << at << "\n"
                                  << "Total Fakes: " << rT - at << "\n";
     }  // End of  for (unsigned int www=0;www<label.size();www++){
-  }    //END of for (unsigned int ww=0;ww<associators.size();ww++){
+  }  //END of for (unsigned int ww=0;ww<associators.size();ww++){
 }

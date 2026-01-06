@@ -34,8 +34,15 @@ namespace cond {
 
     public:
       // more or less compliant with typical iterator semantics...
-      class Iterator : public std::iterator<std::input_iterator_tag, cond::Iov_t> {
+      class Iterator {
       public:
+        // C++17 compliant iterator definition
+        using iterator_category = std::input_iterator_tag;
+        using value_type = cond::Iov_t;
+        using difference_type = void;  // Not used
+        using pointer = void;          // Not used
+        using reference = void;        // Not used
+
         //
         Iterator();
         Iterator(IOVContainer::const_iterator current, const IOVArray* parent);
@@ -91,17 +98,10 @@ namespace cond {
     // value semantics. to be used WITHIN the parent session transaction ( therefore the session should be kept alive ).
     class IOVProxy {
     public:
-      //
-      IOVProxy();
+      IOVProxy() = default;
 
       // the only way to construct it from scratch...
       explicit IOVProxy(const std::shared_ptr<SessionImpl>& session);
-
-      //
-      IOVProxy(const IOVProxy& rhs);
-
-      //
-      IOVProxy& operator=(const IOVProxy& rhs);
 
       IOVArray selectAll();
       IOVArray selectAll(const boost::posix_time::ptime& snapshottime);
@@ -153,6 +153,8 @@ namespace cond {
       // maybe will be removed with a re-design of the top level interface (ESSources )
       const std::shared_ptr<SessionImpl>& session() const;
 
+      void setPrintDebug(bool printDebug) { m_printDebug = printDebug; }
+
     private:
       void checkTransaction(const std::string& ctx) const;
       void resetIOVCache();
@@ -162,6 +164,9 @@ namespace cond {
     private:
       std::shared_ptr<IOVProxyData> m_data;
       std::shared_ptr<SessionImpl> m_session;
+
+      // whether additional debug info should be printed in fetchSequence
+      bool m_printDebug = false;
     };
 
   }  // namespace persistency

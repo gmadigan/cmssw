@@ -29,6 +29,38 @@ public:
   static constexpr int32_t cornerCell = 1;
   static constexpr int32_t truncatedCell = 2;
   static constexpr int32_t extendedCell = 3;
+  static constexpr int32_t truncatedMBCell = 4;
+  static constexpr int32_t extendedMBCell = 5;
+  static constexpr int32_t fullWaferCellsCount = 6;
+
+  static constexpr int32_t halfCell = 11;
+  static constexpr int32_t extHalfTrunCell = 12;
+  static constexpr int32_t extHalfExtCell = 13;
+  static constexpr int32_t extTrunCellCenCut = 14;
+  static constexpr int32_t extExtCellCenCut = 15;
+  static constexpr int32_t extTrunCellEdgeCut = 16;
+  static constexpr int32_t extExtCellEdgeCut = 17;
+  static constexpr int32_t fullCellEdgeCut = 18;
+  static constexpr int32_t fullCellCenCut = 19;
+  static constexpr int32_t intExtCell = 20;
+  static constexpr int32_t intTrunCell = 21;
+  static constexpr int32_t intHalfExtCell = 22;
+  static constexpr int32_t intHalfTrunCell = 23;
+  static constexpr int32_t intExtCellCenCut = 24;
+  static constexpr int32_t intTrunCellCenCut = 25;
+  static constexpr int32_t intExtCellEdgeCut = 26;
+  static constexpr int32_t intTrunCellEdgeCut = 27;
+  static constexpr int32_t partiaclWaferCellsOffset = 11;
+
+  static constexpr int32_t LDPartial0714Cell = 28;
+  static constexpr int32_t LDPartial0209Cell = 29;
+  static constexpr int32_t LDPartial0007Cell = 30;
+  static constexpr int32_t LDPartial0815Cell = 31;
+  static constexpr int32_t LDPartial1415Cell = 32;
+  static constexpr int32_t LDPartial1515Cell = 33;
+
+  static constexpr int32_t HDPartial0920Cell = 34;
+  static constexpr int32_t HDPartial1021Cell = 35;
 
   static constexpr int32_t undefinedCell = -1;
   static constexpr int32_t centralCell = 0;
@@ -45,6 +77,12 @@ public:
   static constexpr int32_t topRightCorner = 15;
   static constexpr int32_t bottomRightCorner = 16;
 
+  static constexpr int32_t leftCell = 21;
+  static constexpr int32_t rightCell = 22;
+  static constexpr int32_t topCell = 23;
+  static constexpr int32_t bottomCell = 24;
+  static constexpr int32_t partiaclCellsPosOffset = 21;
+
   std::pair<double, double> cellUV2XY1(int32_t u, int32_t v, int32_t placementIndex, int32_t type);
   std::pair<double, double> cellUV2XY2(int32_t u, int32_t v, int32_t placementIndex, int32_t type);
   // Get cell type and orientation index
@@ -55,6 +93,8 @@ public:
   static std::pair<int32_t, int32_t> cellOrient(int32_t placementIndex);
   // Get cell type and position in the list
   static std::pair<int32_t, int32_t> cellType(int32_t u, int32_t v, int32_t ncell, int32_t placementIndex);
+  static std::pair<int32_t, int32_t> cellType(
+      int32_t u, int32_t v, int32_t ncell, int32_t placementIndex, int32_t partialType);
 
 private:
   const double sqrt3By2_ = (0.5 * std::sqrt(3.0));

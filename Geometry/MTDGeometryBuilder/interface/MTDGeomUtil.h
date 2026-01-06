@@ -12,7 +12,7 @@
 #include "Geometry/MTDGeometryBuilder/interface/MTDGeometry.h"
 #include "Geometry/MTDGeometryBuilder/interface/ProxyMTDTopology.h"
 #include "Geometry/MTDGeometryBuilder/interface/RectangularMTDTopology.h"
-#include "Geometry/MTDNumberingBuilder/interface/MTDTopology.h"
+#include "Geometry/MTDGeometryBuilder/interface/MTDTopology.h"
 
 namespace edm {
   class Event;
@@ -42,6 +42,8 @@ namespace mtd {
     std::pair<float, float> pixelInModule(const DetId& id, const int row, const int column) const;
     std::pair<uint8_t, uint8_t> pixelInModule(const DetId& id, const LocalPoint& local_point) const;
     int crystalInModule(const DetId&) const;
+
+    uint32_t sensorModuleId(const DetId& id) const;
 
     // 4-vector helper functions using GlobalPoint
     float eta(const GlobalPoint& position, const float& vertex_z = 0.) const;

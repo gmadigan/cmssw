@@ -14,11 +14,11 @@
 class GEMRecHitSource : public GEMDQMBase {
 public:
   explicit GEMRecHitSource(const edm::ParameterSet& cfg);
-  ~GEMRecHitSource() override{};
+  ~GEMRecHitSource() override {}
   static void fillDescriptions(edm::ConfigurationDescriptions& descriptions);
 
 protected:
-  void dqmBeginRun(edm::Run const&, edm::EventSetup const&) override{};
+  void dqmBeginRun(edm::Run const&, edm::EventSetup const&) override {}
   void bookHistograms(DQMStore::IBooker&, edm::Run const&, edm::EventSetup const&) override;
   void analyze(edm::Event const& e, edm::EventSetup const& eSetup) override;
 
@@ -26,7 +26,7 @@ private:
   int ProcessWithMEMap2WithEta(BookingHelper& bh, ME3IdsKey key) override;
   int ProcessWithMEMap2AbsReWithEta(BookingHelper& bh, ME3IdsKey key) override;
   int ProcessWithMEMap3(BookingHelper& bh, ME3IdsKey key) override;
-  int ProcessWithMEMap3WithChamber(BookingHelper& bh, ME4IdsKey key) override;
+  int ProcessWithMEMap4WithChamber(BookingHelper& bh, ME4IdsKey key) override;
 
   edm::EDGetToken tagRecHit_;
 
